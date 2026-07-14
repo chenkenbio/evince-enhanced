@@ -13,11 +13,11 @@ stages:
     - image
 
 variables:
-    BUNDLE: "org.gnome.Evince.flatpak"
-    MANIFEST_PATH: "build-aux/flatpak/org.gnome.Evince.json"
+    BUNDLE: "io.github.chenkenbio.EvinceEnhanced.flatpak"
+    MANIFEST_PATH: "build-aux/flatpak/io.github.chenkenbio.EvinceEnhanced.json"
     MESON_ARGS: "-Dnautilus=false -Dprofile=devel"
     FLATPAK_MODULE: "evince"
-    APP_ID: "org.gnome.Evince.Devel"
+    APP_ID: "io.github.chenkenbio.EvinceEnhanced"
     RUNTIME_REPO: "https://nightly.gnome.org/gnome-nightly.flatpakrepo"
     TARBALL_ARTIFACT_PATH: ".flatpak-builder/build/${FLATPAK_MODULE}/_flatpak_build/meson-dist/${CI_PROJECT_NAME}-${CI_COMMIT_TAG}.tar.xz"
     MESON_BUILD_DIR: _build
@@ -68,7 +68,7 @@ flatpak:
     artifacts:
         when: on_failure
         paths:
-            - ".flatpak-builder/build/**/org.gnome.Evince.*metainfo.xml"
+            - ".flatpak-builder/build/**/io.github.chenkenbio.EvinceEnhanced.*metainfo.xml"
         when: 'always'
         paths:
             - $BUNDLE

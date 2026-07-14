@@ -39,9 +39,13 @@ enum
 
 typedef struct {
 	AdwHeaderBar *header_bar;
+	AdwWindowTitle *window_title;
+	GtkWidget *function_bar;
+	GtkWidget *interaction_controls;
 
 	GtkWidget *open_button;
 	GtkWidget *sidebar_button;
+	GtkWidget *history_controls;
 	GtkWidget *page_selector;
 	GtkWidget *annots_button;
 	GtkWidget *zoom_action;
@@ -51,11 +55,24 @@ typedef struct {
 	EvDocumentModel *model;
 
 	EvToolbarMode toolbar_mode;
+	gboolean compact;
+	gboolean narrow;
 } EvToolbarPrivate;
 
 G_DEFINE_TYPE_WITH_PRIVATE (EvToolbar, ev_toolbar, ADW_TYPE_BIN)
 
 #define GET_PRIVATE(o) ev_toolbar_get_instance_private (o)
+
+static void
+ev_toolbar_dispose (GObject *object)
+{
+	EvToolbar *ev_toolbar = EV_TOOLBAR (object);
+	EvToolbarPrivate *priv = GET_PRIVATE (ev_toolbar);
+
+	g_clear_object (&priv->window_title);
+
+	G_OBJECT_CLASS (ev_toolbar_parent_class)->dispose (object);
+}
 
 static void
 ev_toolbar_set_property (GObject      *object,
@@ -79,11 +96,17 @@ static void
 ev_toolbar_zoom_selector_activated (GtkWidget *zoom_action,
 				    EvToolbar *ev_toolbar)
 {
-	GtkRoot *window = gtk_widget_get_root (zoom_action);
+	EvWindow *window;
+
+	window = g_object_get_data (G_OBJECT (ev_toolbar), "ev-window-controller");
+	if (!window) {
+		GtkRoot *root = gtk_widget_get_root (zoom_action);
+		if (EV_IS_WINDOW (root))
+			window = EV_WINDOW (root);
+	}
 
 	g_return_if_fail (EV_IS_WINDOW (window));
-
-	ev_window_focus_view (EV_WINDOW (window));
+	ev_window_focus_view (window);
 }
 
 static void
@@ -119,16 +142,21 @@ ev_toolbar_constructed (GObject *object)
 static void
 ev_toolbar_class_init (EvToolbarClass *klass)
 {
-        GObjectClass *g_object_class = G_OBJECT_CLASS (klass);
+	GObjectClass *g_object_class = G_OBJECT_CLASS (klass);
 	GtkWidgetClass *widget_class = GTK_WIDGET_CLASS (klass);
 
-        g_object_class->set_property = ev_toolbar_set_property;
+	g_object_class->dispose = ev_toolbar_dispose;
+	g_object_class->set_property = ev_toolbar_set_property;
         g_object_class->constructed = ev_toolbar_constructed;
 
 	gtk_widget_class_set_template_from_resource (widget_class, "/org/gnome/evince/ui/ev-toolbar.ui");
 	gtk_widget_class_bind_template_child_private (widget_class, EvToolbar, header_bar);
+	gtk_widget_class_bind_template_child_private (widget_class, EvToolbar, window_title);
+	gtk_widget_class_bind_template_child_private (widget_class, EvToolbar, function_bar);
+	gtk_widget_class_bind_template_child_private (widget_class, EvToolbar, interaction_controls);
 	gtk_widget_class_bind_template_child_private (widget_class, EvToolbar, open_button);
 	gtk_widget_class_bind_template_child_private (widget_class, EvToolbar, sidebar_button);
+	gtk_widget_class_bind_template_child_private (widget_class, EvToolbar, history_controls);
 	gtk_widget_class_bind_template_child_private (widget_class, EvToolbar, page_selector);
 	gtk_widget_class_bind_template_child_private (widget_class, EvToolbar, annots_button);
 	gtk_widget_class_bind_template_child_private (widget_class, EvToolbar, action_menu_button);
@@ -161,6 +189,10 @@ ev_toolbar_init (EvToolbar *ev_toolbar)
         g_type_ensure (EV_TYPE_ZOOM_ACTION);
 
 	gtk_widget_init_template (GTK_WIDGET (ev_toolbar));
+	/* The tab host temporarily replaces this title widget with its persistent
+	 * AdwTabBar. Keep the normal title alive for standalone windows and for
+	 * document-title bookkeeping while it is unparented. */
+	g_object_ref (priv->window_title);
 }
 
 GtkWidget *
@@ -207,38 +239,54 @@ ev_toolbar_get_header_bar (EvToolbar *ev_toolbar)
         return priv->header_bar;
 }
 
-void
-ev_toolbar_set_mode (EvToolbar     *ev_toolbar,
-                     EvToolbarMode  mode)
+AdwWindowTitle *
+ev_toolbar_get_window_title (EvToolbar *ev_toolbar)
 {
-        EvToolbarPrivate *priv;
+	EvToolbarPrivate *priv;
 
-        g_return_if_fail (EV_IS_TOOLBAR (ev_toolbar));
+	g_return_val_if_fail (EV_IS_TOOLBAR (ev_toolbar), NULL);
 
-        priv = GET_PRIVATE (ev_toolbar);
-        priv->toolbar_mode = mode;
+	priv = GET_PRIVATE (ev_toolbar);
 
-        switch (mode) {
-        case EV_TOOLBAR_MODE_NORMAL:
-                gtk_widget_set_visible (priv->sidebar_button, TRUE);
-                gtk_widget_set_visible (priv->action_menu_button, TRUE);
-                gtk_widget_set_visible (priv->zoom_action, TRUE);
-                gtk_widget_set_visible (priv->page_selector, TRUE);
-                gtk_widget_set_visible (priv->find_button, TRUE);
-                gtk_widget_set_visible (priv->annots_button, TRUE);
-                gtk_widget_set_visible (priv->open_button, FALSE);
-                break;
+	return priv->window_title;
+}
+
+static void
+ev_toolbar_update_visibility (EvToolbar *ev_toolbar)
+{
+	EvToolbarPrivate *priv = GET_PRIVATE (ev_toolbar);
+
+	switch (priv->toolbar_mode) {
+	case EV_TOOLBAR_MODE_NORMAL:
+		gtk_widget_set_visible (priv->function_bar, TRUE);
+		gtk_widget_set_visible (priv->interaction_controls, TRUE);
+		gtk_widget_set_visible (priv->sidebar_button,
+		                        !priv->compact && !priv->narrow);
+		gtk_widget_set_visible (priv->history_controls, !priv->compact);
+		gtk_widget_set_visible (priv->action_menu_button, TRUE);
+		gtk_widget_set_visible (priv->zoom_action, !priv->compact);
+		gtk_widget_set_visible (priv->page_selector, !priv->compact);
+		gtk_widget_set_visible (priv->find_button, TRUE);
+		gtk_widget_set_visible (priv->annots_button, TRUE);
+		gtk_widget_set_visible (priv->open_button, FALSE);
+		break;
 	case EV_TOOLBAR_MODE_RECENT_VIEW:
-                gtk_widget_set_visible (priv->sidebar_button, FALSE);
-                gtk_widget_set_visible (priv->action_menu_button, FALSE);
-                gtk_widget_set_visible (priv->zoom_action, FALSE);
-                gtk_widget_set_visible (priv->page_selector, FALSE);
-                gtk_widget_set_visible (priv->find_button, FALSE);
-                gtk_widget_set_visible (priv->annots_button, FALSE);
-                gtk_widget_set_visible (priv->open_button, TRUE);
-                break;
-	case EV_TOOLBAR_MODE_PASSWORD_VIEW:
+		gtk_widget_set_visible (priv->function_bar, TRUE);
+		gtk_widget_set_visible (priv->interaction_controls, FALSE);
 		gtk_widget_set_visible (priv->sidebar_button, FALSE);
+		gtk_widget_set_visible (priv->history_controls, FALSE);
+		gtk_widget_set_visible (priv->action_menu_button, FALSE);
+		gtk_widget_set_visible (priv->zoom_action, FALSE);
+		gtk_widget_set_visible (priv->page_selector, FALSE);
+		gtk_widget_set_visible (priv->find_button, FALSE);
+		gtk_widget_set_visible (priv->annots_button, FALSE);
+		gtk_widget_set_visible (priv->open_button, TRUE);
+		break;
+	case EV_TOOLBAR_MODE_PASSWORD_VIEW:
+		gtk_widget_set_visible (priv->function_bar, FALSE);
+		gtk_widget_set_visible (priv->interaction_controls, FALSE);
+		gtk_widget_set_visible (priv->sidebar_button, FALSE);
+		gtk_widget_set_visible (priv->history_controls, FALSE);
 		gtk_widget_set_visible (priv->action_menu_button, FALSE);
 		gtk_widget_set_visible (priv->zoom_action, FALSE);
 		gtk_widget_set_visible (priv->page_selector, FALSE);
@@ -246,7 +294,54 @@ ev_toolbar_set_mode (EvToolbar     *ev_toolbar,
 		gtk_widget_set_visible (priv->annots_button, FALSE);
 		gtk_widget_set_visible (priv->open_button, FALSE);
 		break;
-        }
+	}
+}
+
+void
+ev_toolbar_set_mode (EvToolbar     *ev_toolbar,
+                     EvToolbarMode  mode)
+{
+	EvToolbarPrivate *priv;
+
+	g_return_if_fail (EV_IS_TOOLBAR (ev_toolbar));
+
+	priv = GET_PRIVATE (ev_toolbar);
+	priv->toolbar_mode = mode;
+	ev_toolbar_update_visibility (ev_toolbar);
+}
+
+void
+ev_toolbar_set_compact (EvToolbar *ev_toolbar,
+			gboolean   compact)
+{
+	EvToolbarPrivate *priv;
+
+	g_return_if_fail (EV_IS_TOOLBAR (ev_toolbar));
+
+	priv = GET_PRIVATE (ev_toolbar);
+	compact = !!compact;
+	if (priv->compact == compact)
+		return;
+
+	priv->compact = compact;
+	ev_toolbar_update_visibility (ev_toolbar);
+}
+
+void
+ev_toolbar_set_narrow (EvToolbar *ev_toolbar,
+		       gboolean   narrow)
+{
+	EvToolbarPrivate *priv;
+
+	g_return_if_fail (EV_IS_TOOLBAR (ev_toolbar));
+
+	priv = GET_PRIVATE (ev_toolbar);
+	narrow = !!narrow;
+	if (priv->narrow == narrow)
+		return;
+
+	priv->narrow = narrow;
+	ev_toolbar_update_visibility (ev_toolbar);
 }
 
 EvToolbarMode

@@ -14,7 +14,7 @@ slots:
   evince:
     interface: dbus
     bus: session
-    name: org.gnome.Evince
+    name: io.github.chenkenbio.EvinceEnhanced
 
 apps:
   evince:
@@ -27,7 +27,7 @@ apps:
       - home
       - network
       - removable-media
-    desktop: usr/share/applications/org.gnome.Evince.desktop
+    desktop: usr/share/applications/io.github.chenkenbio.EvinceEnhanced.desktop
   evince-previewer:
     command: usr/bin/evince-previewer
     plugs:
@@ -36,7 +36,7 @@ apps:
       - gsettings
       - home
       - network
-    desktop: usr/share/applications/org.gnome.Evince-previewer.desktop
+    desktop: usr/share/applications/io.github.chenkenbio.EvinceEnhanced-previewer.desktop
   evince-thumbnailer:
     command: usr/bin/evince-thumbnailer
     plugs:

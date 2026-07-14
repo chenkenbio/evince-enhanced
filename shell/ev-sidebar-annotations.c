@@ -212,7 +212,7 @@ sidebar_annots_button_press_cb (GtkGestureClick *self,
 	GtkWidget *row = gtk_event_controller_get_widget (controller);
 	GtkWidget *sidebar_annots = gtk_widget_get_ancestor (row, EV_TYPE_SIDEBAR_ANNOTATIONS);
 	EvSidebarAnnotationsPrivate *priv = GET_PRIVATE (EV_SIDEBAR_ANNOTATIONS (sidebar_annots));
-	GtkWindow *window;
+	EvWindow *window;
 	double sidebar_annots_x, sidebar_annots_y;
 
 	if (!mapping)
@@ -226,9 +226,11 @@ sidebar_annots_button_press_cb (GtkGestureClick *self,
 			if (!EV_IS_ANNOTATION (mapping->data))
 				return;
 
-			window = GTK_WINDOW (gtk_widget_get_native (GTK_WIDGET (sidebar_annots)));
+			window = ev_window_get_controller_from_widget (sidebar_annots);
+			if (!window)
+				return;
 
-			ev_window_handle_annot_popup (EV_WINDOW (window), EV_ANNOTATION (mapping->data));
+			ev_window_handle_annot_popup (window, EV_ANNOTATION (mapping->data));
 
 			gtk_widget_translate_coordinates (row,
 				gtk_widget_get_parent (priv->popup),
@@ -308,6 +310,8 @@ job_finished_callback (EvJobAnnots          *job,
 
 			if (EV_IS_ANNOTATION_TEXT (annot)) {
 				icon_name = "annotations-text-symbolic";
+			} else if (EV_IS_ANNOTATION_FREE_TEXT (annot)) {
+				icon_name = "insert-text-symbolic";
 			} else if (EV_IS_ANNOTATION_ATTACHMENT (annot)) {
 				icon_name = "mail-attachment-symbolic";
 			} else if (EV_IS_ANNOTATION_TEXT_MARKUP (annot)) {

@@ -60,6 +60,8 @@ void         ev_tmp_uri_unlink        (const gchar       *uri);
 EV_PUBLIC
 gboolean     ev_file_is_temp          (GFile             *file);
 EV_PUBLIC
+gboolean     ev_file_is_local_uri     (const char        *uri);
+EV_PUBLIC
 gboolean     ev_xfer_uri_simple       (const char        *from,
 				       const char        *to,
 				       GError           **error);

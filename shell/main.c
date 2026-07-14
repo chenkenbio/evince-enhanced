@@ -60,7 +60,7 @@ option_version_cb (const gchar *option_name,
                    gpointer     data,
                    GError     **error)
 {
-  g_print ("%s %s\n", "Evince", VERSION);
+  g_print ("%s %s\n", "Evince Enhanced", VERSION);
 
   exit (0);
   return FALSE;
@@ -90,6 +90,17 @@ launch_previewer (void)
 	gchar   *cmd;
 	gboolean retval = FALSE;
 	GError  *error = NULL;
+
+	if (file_arguments && file_arguments[0]) {
+		g_autoptr(GFile) file =
+			g_file_new_for_commandline_arg (file_arguments[0]);
+		g_autofree gchar *uri = g_file_get_uri (file);
+
+		if (!ev_file_is_local_uri (uri)) {
+			g_printerr ("%s\n", _("Remote documents cannot be previewed."));
+			return FALSE;
+		}
+	}
 
 	/* Rebuild the command line, ignoring options
 	 * not supported by the previewer and taking only
@@ -143,6 +154,7 @@ static const gchar *
 get_fragment_from_filename (const gchar *filename)
 {
 	GFile   *file;
+	gchar   *uri;
 	gchar   *label;
 	gboolean exists;
 
@@ -155,6 +167,13 @@ get_fragment_from_filename (const gchar *filename)
 	 * or a label
 	 */
 	file = g_file_new_for_commandline_arg (filename);
+	uri = g_file_get_uri (file);
+	if (!ev_file_is_local_uri (uri)) {
+		g_free (uri);
+		g_object_unref (file);
+		return NULL;
+	}
+	g_free (uri);
 	exists = g_file_query_exists (file, NULL);
 	g_object_unref (file);
 
@@ -241,11 +260,21 @@ load_files (const char **files)
 	gint             i;
 	EvLinkDest      *global_dest = NULL;
 
-	if (!files || new_window) {
-		if (!ev_application_has_window (EV_APP) || new_window)
+	if (!files) {
+		if (g_application_get_is_remote (G_APPLICATION (EV_APP))) {
+			if (new_window)
+				ev_application_new_window (EV_APP, display, GDK_CURRENT_TIME);
+			else
+				g_application_activate (G_APPLICATION (EV_APP));
+		}
+		else if (!ev_application_has_window (EV_APP) || new_window)
 			ev_application_open_recent_view (EV_APP, display);
 		return;
 	}
+
+	if (new_window)
+		ev_application_new_window_for_files (EV_APP, display, GDK_CURRENT_TIME,
+		                                     g_strv_length ((gchar **) files));
 
 	if (ev_page_label)
 		global_dest = ev_link_dest_new_page_label (ev_page_label);
@@ -267,6 +296,7 @@ load_files (const char **files)
 		EvLinkDest  *dest = NULL;
 		const gchar *app_uri;
 		g_autoptr(GUri) try_uri = NULL;
+		g_autofree gchar *filename_scheme = NULL;
 
 		filename = files[i];
 		/* We may receive a URI when eg. opening a link to external pdf from inside Evince itself */
@@ -284,6 +314,19 @@ load_files (const char **files)
 				dest = ev_link_dest_new_page_label (val);
 		} else if (global_dest)
 			dest = g_object_ref (global_dest);
+
+		/* Guard the original argument before GFile can normalize a file URI
+		 * with a remote authority into a local-looking path. Ordinary web URLs
+		 * are handed to the external handler below. */
+		filename_scheme = g_uri_parse_scheme (filename);
+		if (filename_scheme &&
+		    !ev_file_is_local_uri (filename)) {
+			ev_application_open_uri_at_dest (EV_APP, filename, display, dest,
+			                                 mode, ev_find_string,
+			                                 GDK_CURRENT_TIME);
+			g_clear_object (&dest);
+			continue;
+		}
 
 		file = g_file_new_for_commandline_arg (filename);
 		uri = g_file_get_uri (file);
@@ -344,7 +387,7 @@ main (int argc, char *argv[])
 	bind_textdomain_codeset (GETTEXT_PACKAGE, "UTF-8");
 	textdomain (GETTEXT_PACKAGE);
 
-	context = g_option_context_new ("Evince");
+	context = g_option_context_new ("Evince Enhanced");
 	g_option_context_set_translation_domain(context, GETTEXT_PACKAGE);
 	g_option_context_add_main_entries (context, goption_options, GETTEXT_PACKAGE);
 
@@ -371,7 +414,7 @@ main (int argc, char *argv[])
 	gtk_init ();
 
 	/* Manually set name and icon */
-	g_set_application_name ("Evince");
+	g_set_application_name ("Evince Enhanced");
 	gtk_window_set_default_icon_name (APPLICATION_ID);
 
         application = ev_application_new ();

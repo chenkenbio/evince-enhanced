@@ -289,9 +289,16 @@ ev_attachment_save (EvAttachment *attachment,
 	GError *ioerror = NULL;
 	gssize  written_bytes;
 	EvAttachmentPrivate *priv = GET_PRIVATE (attachment);
+	g_autofree char *uri = NULL;
 
 	g_return_val_if_fail (EV_IS_ATTACHMENT (attachment), FALSE);
 	g_return_val_if_fail (G_IS_FILE (file), FALSE);
+	uri = g_file_get_uri (file);
+	if (!ev_file_is_local_uri (uri)) {
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+		                     _("Attachments can only be saved locally"));
+		return FALSE;
+	}
 
 	output_stream = g_file_replace (file, NULL, FALSE, 0, NULL, &ioerror);
 	if (output_stream == NULL) {

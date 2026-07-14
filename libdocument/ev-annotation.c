@@ -57,6 +57,17 @@ struct _EvAnnotationTextClass {
 	EvAnnotationClass parent_class;
 };
 
+struct _EvAnnotationFreeText {
+	EvAnnotation parent;
+
+	gchar   *font_family;
+	gdouble  font_size;
+};
+
+struct _EvAnnotationFreeTextClass {
+	EvAnnotationClass parent_class;
+};
+
 struct _EvAnnotationAttachment {
 	EvAnnotation parent;
 
@@ -79,6 +90,7 @@ struct _EvAnnotationTextMarkupClass {
 
 static void ev_annotation_markup_default_init           (EvAnnotationMarkupInterface *iface);
 static void ev_annotation_text_markup_iface_init        (EvAnnotationMarkupInterface *iface);
+static void ev_annotation_free_text_markup_iface_init   (EvAnnotationMarkupInterface *iface);
 static void ev_annotation_attachment_markup_iface_init  (EvAnnotationMarkupInterface *iface);
 static void ev_annotation_text_markup_markup_iface_init (EvAnnotationMarkupInterface *iface);
 
@@ -110,6 +122,12 @@ enum {
 	PROP_TEXT_IS_OPEN
 };
 
+/* EvAnnotationFreeText */
+enum {
+	PROP_FREE_TEXT_FONT_FAMILY = PROP_MARKUP_POPUP_IS_OPEN + 1,
+	PROP_FREE_TEXT_FONT_SIZE
+};
+
 /* EvAnnotationAttachment */
 enum {
 	PROP_ATTACHMENT_ATTACHMENT = PROP_MARKUP_POPUP_IS_OPEN + 1
@@ -126,6 +144,11 @@ G_DEFINE_TYPE_WITH_CODE (EvAnnotationText, ev_annotation_text, EV_TYPE_ANNOTATIO
 	 {
 		 G_IMPLEMENT_INTERFACE (EV_TYPE_ANNOTATION_MARKUP,
 					ev_annotation_text_markup_iface_init);
+	 });
+G_DEFINE_TYPE_WITH_CODE (EvAnnotationFreeText, ev_annotation_free_text, EV_TYPE_ANNOTATION,
+	 {
+		 G_IMPLEMENT_INTERFACE (EV_TYPE_ANNOTATION_MARKUP,
+					ev_annotation_free_text_markup_iface_init);
 	 });
 G_DEFINE_TYPE_WITH_CODE (EvAnnotationAttachment, ev_annotation_attachment, EV_TYPE_ANNOTATION,
 	 {
@@ -717,6 +740,9 @@ ev_annotation_markup_get_properties (EvAnnotationMarkup *markup)
 	props = g_object_get_qdata (G_OBJECT (markup), props_key);
 	if (!props) {
 		props = g_slice_new0 (EvAnnotationMarkupProps);
+		/* Keep the backing store aligned with the interface property's
+		 * declared default. Direct API callers do not necessarily set it. */
+		props->opacity = 1.;
 		g_object_set_qdata_full (G_OBJECT (markup),
 					 props_key, props,
 					 (GDestroyNotify) ev_annotation_markup_props_free);
@@ -1122,6 +1148,166 @@ ev_annotation_text_set_is_open (EvAnnotationText *text,
 	text->is_open = is_open;
 
 	g_object_notify (G_OBJECT (text), "is_open");
+
+	return TRUE;
+}
+
+/* EvAnnotationFreeText */
+static void
+ev_annotation_free_text_finalize (GObject *object)
+{
+	EvAnnotationFreeText *annot = EV_ANNOTATION_FREE_TEXT (object);
+
+	g_clear_pointer (&annot->font_family, g_free);
+
+	G_OBJECT_CLASS (ev_annotation_free_text_parent_class)->finalize (object);
+}
+
+static void
+ev_annotation_free_text_init (EvAnnotationFreeText *annot)
+{
+	EV_ANNOTATION (annot)->type = EV_ANNOTATION_TYPE_FREE_TEXT;
+	annot->font_family = g_strdup ("Sans");
+	annot->font_size = 12.;
+}
+
+static void
+ev_annotation_free_text_set_property (GObject      *object,
+				       guint         prop_id,
+				       const GValue *value,
+				       GParamSpec   *pspec)
+{
+	EvAnnotationFreeText *annot = EV_ANNOTATION_FREE_TEXT (object);
+
+	if (prop_id < PROP_FREE_TEXT_FONT_FAMILY) {
+		ev_annotation_markup_set_property (object, prop_id, value, pspec);
+		return;
+	}
+
+	switch (prop_id) {
+	case PROP_FREE_TEXT_FONT_FAMILY:
+		ev_annotation_free_text_set_font_family (annot, g_value_get_string (value));
+		break;
+	case PROP_FREE_TEXT_FONT_SIZE:
+		ev_annotation_free_text_set_font_size (annot, g_value_get_double (value));
+		break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+ev_annotation_free_text_get_property (GObject    *object,
+				       guint       prop_id,
+				       GValue     *value,
+				       GParamSpec *pspec)
+{
+	EvAnnotationFreeText *annot = EV_ANNOTATION_FREE_TEXT (object);
+
+	if (prop_id < PROP_FREE_TEXT_FONT_FAMILY) {
+		ev_annotation_markup_get_property (object, prop_id, value, pspec);
+		return;
+	}
+
+	switch (prop_id) {
+	case PROP_FREE_TEXT_FONT_FAMILY:
+		g_value_set_string (value, annot->font_family);
+		break;
+	case PROP_FREE_TEXT_FONT_SIZE:
+		g_value_set_double (value, annot->font_size);
+		break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+ev_annotation_free_text_class_init (EvAnnotationFreeTextClass *klass)
+{
+	GObjectClass *g_object_class = G_OBJECT_CLASS (klass);
+
+	ev_annotation_markup_class_install_properties (g_object_class);
+
+	g_object_class->set_property = ev_annotation_free_text_set_property;
+	g_object_class->get_property = ev_annotation_free_text_get_property;
+	g_object_class->finalize = ev_annotation_free_text_finalize;
+
+	g_object_class_install_property (g_object_class,
+					 PROP_FREE_TEXT_FONT_FAMILY,
+					 g_param_spec_string ("font-family",
+							      "Font family",
+							      "The font family used to draw inline text",
+							      "Sans",
+							      G_PARAM_READWRITE |
+							      G_PARAM_STATIC_STRINGS));
+	g_object_class_install_property (g_object_class,
+					 PROP_FREE_TEXT_FONT_SIZE,
+					 g_param_spec_double ("font-size",
+							      "Font size",
+							      "The inline text size in points",
+							      1., 512., 12.,
+							      G_PARAM_READWRITE |
+							      G_PARAM_STATIC_STRINGS));
+}
+
+static void
+ev_annotation_free_text_markup_iface_init (EvAnnotationMarkupInterface *iface)
+{
+}
+
+EvAnnotation *
+ev_annotation_free_text_new (EvPage *page)
+{
+	return EV_ANNOTATION (g_object_new (EV_TYPE_ANNOTATION_FREE_TEXT,
+					   "page", page,
+					   NULL));
+}
+
+const gchar *
+ev_annotation_free_text_get_font_family (EvAnnotationFreeText *text)
+{
+	g_return_val_if_fail (EV_IS_ANNOTATION_FREE_TEXT (text), NULL);
+
+	return text->font_family;
+}
+
+gboolean
+ev_annotation_free_text_set_font_family (EvAnnotationFreeText *text,
+					 const gchar          *font_family)
+{
+	g_return_val_if_fail (EV_IS_ANNOTATION_FREE_TEXT (text), FALSE);
+	g_return_val_if_fail (font_family != NULL && font_family[0] != '\0', FALSE);
+
+	if (g_strcmp0 (text->font_family, font_family) == 0)
+		return FALSE;
+
+	g_free (text->font_family);
+	text->font_family = g_strdup (font_family);
+	g_object_notify (G_OBJECT (text), "font-family");
+
+	return TRUE;
+}
+
+gdouble
+ev_annotation_free_text_get_font_size (EvAnnotationFreeText *text)
+{
+	g_return_val_if_fail (EV_IS_ANNOTATION_FREE_TEXT (text), 0.);
+
+	return text->font_size;
+}
+
+gboolean
+ev_annotation_free_text_set_font_size (EvAnnotationFreeText *text,
+				       gdouble               font_size)
+{
+	g_return_val_if_fail (EV_IS_ANNOTATION_FREE_TEXT (text), FALSE);
+	g_return_val_if_fail (font_size >= 1. && font_size <= 512., FALSE);
+
+	if (text->font_size == font_size)
+		return FALSE;
+
+	text->font_size = font_size;
+	g_object_notify (G_OBJECT (text), "font-size");
 
 	return TRUE;
 }

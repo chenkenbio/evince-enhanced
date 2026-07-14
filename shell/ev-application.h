@@ -63,5 +63,12 @@ const gchar      *ev_application_get_dot_dir         (EvApplication   *applicati
 void              ev_application_new_window          (EvApplication *application,
 						      GdkDisplay      *display,
 						      guint32        timestamp);
+void              ev_application_new_window_for_files(EvApplication *application,
+						      GdkDisplay      *display,
+						      guint32          timestamp,
+						      guint            n_files);
+void              ev_application_record_closed_tab  (EvApplication   *application,
+						      const char      *uri,
+						      gboolean         secondary_pane);
 
 G_END_DECLS

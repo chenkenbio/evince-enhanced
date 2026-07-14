@@ -56,6 +56,14 @@ G_DECLARE_INTERFACE (EvAnnotationMarkup, ev_annotation_markup, EV, ANNOTATION_MA
 #define EV_IS_ANNOTATION_TEXT_CLASS(klass)      (G_TYPE_CHECK_CLASS_TYPE((klass), EV_TYPE_ANNOTATION_TEXT))
 #define EV_ANNOTATION_TEXT_GET_CLASS(object)    (G_TYPE_INSTANCE_GET_CLASS((object), EV_TYPE_ANNOTATION_TEXT, EvAnnotationTextClass))
 
+/* EvAnnotationFreeText */
+#define EV_TYPE_ANNOTATION_FREE_TEXT                 (ev_annotation_free_text_get_type())
+#define EV_ANNOTATION_FREE_TEXT(object)              (G_TYPE_CHECK_INSTANCE_CAST((object), EV_TYPE_ANNOTATION_FREE_TEXT, EvAnnotationFreeText))
+#define EV_ANNOTATION_FREE_TEXT_CLASS(klass)         (G_TYPE_CHECK_CLASS_CAST((klass), EV_TYPE_ANNOTATION_FREE_TEXT, EvAnnotationFreeTextClass))
+#define EV_IS_ANNOTATION_FREE_TEXT(object)           (G_TYPE_CHECK_INSTANCE_TYPE((object), EV_TYPE_ANNOTATION_FREE_TEXT))
+#define EV_IS_ANNOTATION_FREE_TEXT_CLASS(klass)      (G_TYPE_CHECK_CLASS_TYPE((klass), EV_TYPE_ANNOTATION_FREE_TEXT))
+#define EV_ANNOTATION_FREE_TEXT_GET_CLASS(object)    (G_TYPE_INSTANCE_GET_CLASS((object), EV_TYPE_ANNOTATION_FREE_TEXT, EvAnnotationFreeTextClass))
+
 /* EvAnnotationAttachment */
 #define EV_TYPE_ANNOTATION_ATTACHMENT              (ev_annotation_attachment_get_type())
 #define EV_ANNOTATION_ATTACHMENT(object)           (G_TYPE_CHECK_INSTANCE_CAST((object), EV_TYPE_ANNOTATION_ATTACHMENT, EvAnnotationAttachment))
@@ -78,6 +86,9 @@ typedef struct _EvAnnotationClass           EvAnnotationClass;
 typedef struct _EvAnnotationText            EvAnnotationText;
 typedef struct _EvAnnotationTextClass       EvAnnotationTextClass;
 
+typedef struct _EvAnnotationFreeText        EvAnnotationFreeText;
+typedef struct _EvAnnotationFreeTextClass   EvAnnotationFreeTextClass;
+
 typedef struct _EvAnnotationAttachment      EvAnnotationAttachment;
 typedef struct _EvAnnotationAttachmentClass EvAnnotationAttachmentClass;
 
@@ -88,7 +99,8 @@ typedef enum {
 	EV_ANNOTATION_TYPE_UNKNOWN,
 	EV_ANNOTATION_TYPE_TEXT,
 	EV_ANNOTATION_TYPE_ATTACHMENT,
-	EV_ANNOTATION_TYPE_TEXT_MARKUP
+	EV_ANNOTATION_TYPE_TEXT_MARKUP,
+	EV_ANNOTATION_TYPE_FREE_TEXT
 } EvAnnotationType;
 
 typedef enum {
@@ -201,6 +213,22 @@ gboolean             ev_annotation_text_get_is_open          (EvAnnotationText  
 EV_PUBLIC
 gboolean             ev_annotation_text_set_is_open          (EvAnnotationText       *text,
 							      gboolean                is_open);
+
+/* EvAnnotationFreeText */
+EV_PUBLIC
+GType                ev_annotation_free_text_get_type        (void) G_GNUC_CONST;
+EV_PUBLIC
+EvAnnotation        *ev_annotation_free_text_new             (EvPage                 *page);
+EV_PUBLIC
+const gchar         *ev_annotation_free_text_get_font_family (EvAnnotationFreeText   *text);
+EV_PUBLIC
+gboolean             ev_annotation_free_text_set_font_family (EvAnnotationFreeText   *text,
+                                                               const gchar            *font_family);
+EV_PUBLIC
+gdouble              ev_annotation_free_text_get_font_size   (EvAnnotationFreeText   *text);
+EV_PUBLIC
+gboolean             ev_annotation_free_text_set_font_size   (EvAnnotationFreeText   *text,
+                                                               gdouble                 font_size);
 
 /* EvAnnotationAttachment */
 EV_PUBLIC

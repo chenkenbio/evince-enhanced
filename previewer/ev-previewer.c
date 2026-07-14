@@ -207,7 +207,10 @@ check_arguments (int argc,
                 }
 
 	} else {
-                char *path;
+		g_autoptr(GFile) file = NULL;
+		g_autofree char *uri = NULL;
+		g_autofree char *path = NULL;
+		g_autofree char *input_scheme = NULL;
 
                 if (argc != 2) {
                         g_set_error_literal (error, G_OPTION_ERROR, G_OPTION_ERROR_BAD_VALUE,
@@ -220,14 +223,30 @@ check_arguments (int argc,
                         return FALSE;
                 }
 
-                path = g_filename_from_uri (argv[1], NULL, NULL);
-                if (!g_file_test (argv[1], G_FILE_TEST_IS_REGULAR) && !g_file_test (path, G_FILE_TEST_IS_REGULAR)) {
+		input_scheme = g_uri_parse_scheme (argv[1]);
+		if (input_scheme &&
+		    !ev_file_is_local_uri (argv[1])) {
+			g_set_error_literal (error, G_IO_ERROR,
+			                     G_IO_ERROR_NOT_SUPPORTED,
+			                     "Remote documents cannot be previewed");
+			return FALSE;
+		}
+
+		file = g_file_new_for_commandline_arg (argv[1]);
+		uri = g_file_get_uri (file);
+		if (!ev_file_is_local_uri (uri)) {
+			g_set_error_literal (error, G_IO_ERROR,
+			                     G_IO_ERROR_NOT_SUPPORTED,
+			                     "Remote documents cannot be previewed");
+			return FALSE;
+		}
+
+		path = g_file_get_path (file);
+		if (!path || !g_file_test (path, G_FILE_TEST_IS_REGULAR)) {
                         g_set_error (error, G_FILE_ERROR, G_FILE_ERROR_NOENT,
                                      "File \"%s\" does not exist or is not a regular file\n", argv[1]);
-                        g_free (path);
                         return FALSE;
                 }
-                g_free (path);
 
                 input_file = g_strdup (argv[1]);
         }
@@ -286,7 +305,7 @@ main (gint argc, gchar **argv)
 
         g_set_prgname ("evince-previewer");
 
-	context = g_option_context_new (_("GNOME Document Previewer"));
+	context = g_option_context_new (_("Evince Enhanced Document Previewer"));
 	g_option_context_set_translation_domain (context, GETTEXT_PACKAGE);
 	g_option_context_add_main_entries (context, goption_options, GETTEXT_PACKAGE);
 
@@ -302,7 +321,7 @@ main (gint argc, gchar **argv)
 	if (!ev_init ())
                 return 1;
 
-	g_set_application_name (_("GNOME Document Previewer"));
+	g_set_application_name (_("Evince Enhanced Document Previewer"));
 	gtk_window_set_default_icon_name (APPLICATION_ID);
 
         application = adw_application_new (APPLICATION_ID "-previewer", G_APPLICATION_NON_UNIQUE);

@@ -228,11 +228,11 @@ ev_links_popup_cmd_search_outline (GSimpleAction *action,
 				   GVariant      *parameter,
 				   gpointer       ev_sidebar_links)
 {
-	GtkNative *window;
+	EvWindow *window;
 
-	window = gtk_widget_get_native (GTK_WIDGET (ev_sidebar_links));
-	if (EV_IS_WINDOW (window)) {
-		ev_window_start_page_selector_search (EV_WINDOW (window));
+	window = ev_window_get_controller_from_widget (GTK_WIDGET (ev_sidebar_links));
+	if (window) {
+		ev_window_start_page_selector_search (window);
 	}
 }
 
@@ -243,7 +243,7 @@ ev_links_popup_cmd_print_section (GSimpleAction *action,
 {
 	EvSidebarLinks *sidebar = EV_SIDEBAR_LINKS (ev_sidebar_links);
 	EvSidebarLinksPrivate *priv = EV_SIDEBAR_LINKS (sidebar)->priv;
-	GtkNative *window;
+	EvWindow *window;
 	GtkTreeSelection *selection;
 	GtkTreeModel *model;
 	GtkTreeIter iter;
@@ -289,9 +289,9 @@ ev_links_popup_cmd_print_section (GSimpleAction *action,
 		if (last_page == -1)
 			last_page = ev_document_get_n_pages (priv->document);
 
-		window = gtk_widget_get_native (GTK_WIDGET (sidebar));
-		if (EV_IS_WINDOW (window)) {
-			ev_window_print_range (EV_WINDOW (window), first_page, last_page);
+		window = ev_window_get_controller_from_widget (GTK_WIDGET (sidebar));
+		if (window) {
+			ev_window_print_range (window, first_page, last_page);
 		}
 	}
 }
@@ -511,7 +511,7 @@ row_expanded_cb (GtkTreeView  *tree_view,
 {
 	EvSidebarLinks *ev_sidebar_links;
 	EvSidebarLinksPrivate *priv;
-	GtkNative *window;
+	EvWindow *window;
 	EvMetadata *metadata;
 	gchar *index_collapse, *index_expand, *new_index;
 	gboolean expand;
@@ -519,13 +519,13 @@ row_expanded_cb (GtkTreeView  *tree_view,
 	ev_sidebar_links = EV_SIDEBAR_LINKS (data);
 	priv = ev_sidebar_links->priv;
 
-	window = gtk_widget_get_native (GTK_WIDGET (ev_sidebar_links));
-	if (!EV_IS_WINDOW (window)) {
+	window = ev_window_get_controller_from_widget (GTK_WIDGET (ev_sidebar_links));
+	if (!window) {
 		g_warning ("Could not find EvWindow metadata, index_{expand,collapse} metadata won't be saved");
 		return GDK_EVENT_PROPAGATE;
 	}
 
-	metadata = ev_window_get_metadata (EV_WINDOW (window));
+	metadata = ev_window_get_metadata (window);
 	if (metadata == NULL)
 		return GDK_EVENT_PROPAGATE;
 
@@ -587,7 +587,7 @@ row_collapsed_cb (GtkTreeView *tree_view,
 		  GtkTreePath *collapsed_path,
 		  gpointer     data)
 {
-	GtkNative *window;
+	EvWindow *window;
 	EvMetadata *metadata;
 	EvSidebarLinks *ev_sidebar_links;
 	EvSidebarLinksPrivate *priv;
@@ -597,13 +597,13 @@ row_collapsed_cb (GtkTreeView *tree_view,
 	ev_sidebar_links = EV_SIDEBAR_LINKS (data);
 	priv = ev_sidebar_links->priv;
 
-	window = gtk_widget_get_native (GTK_WIDGET (ev_sidebar_links));
-	if (!EV_IS_WINDOW (window)) {
+	window = ev_window_get_controller_from_widget (GTK_WIDGET (ev_sidebar_links));
+	if (!window) {
 		g_warning ("Could not find EvWindow metadata, index_{expand,collapse} metadata won't be saved");
 		return GDK_EVENT_PROPAGATE;
 	}
 
-	metadata = ev_window_get_metadata (EV_WINDOW (window));
+	metadata = ev_window_get_metadata (window);
 	if (metadata == NULL)
 		return GDK_EVENT_PROPAGATE;
 
@@ -720,16 +720,16 @@ static void
 sidebar_collapse_recursive (EvSidebarLinks *sidebar_links)
 {
 	EvSidebarLinksPrivate *priv;
-	GtkNative *window;
+	EvWindow *window;
 	EvMetadata *metadata;
 	gchar *index_expand;
 
 	priv = sidebar_links->priv;
 
-	window = gtk_widget_get_native (GTK_WIDGET (sidebar_links));
+	window = ev_window_get_controller_from_widget (GTK_WIDGET (sidebar_links));
 	index_expand = NULL;
-	if (EV_IS_WINDOW (window)) {
-		metadata = ev_window_get_metadata (EV_WINDOW (window));
+	if (window) {
+		metadata = ev_window_get_metadata (window);
 		if (metadata)
 			ev_metadata_get_string (metadata, "index-expand", &index_expand);
 	}
@@ -783,13 +783,13 @@ ev_links_popup_cmd_collapse_all (GSimpleAction *action,
 {
 	EvSidebarLinks *sidebar_links = EV_SIDEBAR_LINKS (user_data);
 	EvSidebarLinksPrivate *priv = sidebar_links->priv;
-	GtkNative *window;
+	EvWindow *window;
 	EvMetadata *metadata;
 	GString *index_collapse = NULL;
 
-	window = gtk_widget_get_native (GTK_WIDGET (sidebar_links));
-	if (EV_IS_WINDOW (window)) {
-		metadata = ev_window_get_metadata (EV_WINDOW (window));
+	window = ev_window_get_controller_from_widget (GTK_WIDGET (sidebar_links));
+	if (window) {
+		metadata = ev_window_get_metadata (window);
 		if (metadata) {
 			ev_metadata_set_string (metadata, "index-expand", "");
 			index_collapse = g_string_sized_new (GSTRING_INIT_SIZE);
@@ -869,13 +869,13 @@ ev_links_popup_cmd_expand_all (GSimpleAction *action,
 {
 	EvSidebarLinks *sidebar_links = EV_SIDEBAR_LINKS (user_data);
 	EvSidebarLinksPrivate *priv = sidebar_links->priv;
-	GtkNative *window;
+	EvWindow *window;
 	EvMetadata *metadata;
 	GString *index_expand = NULL;
 
-	window = gtk_widget_get_native (GTK_WIDGET (sidebar_links));
-	if (EV_IS_WINDOW (window)) {
-		metadata = ev_window_get_metadata (EV_WINDOW (window));
+	window = ev_window_get_controller_from_widget (GTK_WIDGET (sidebar_links));
+	if (window) {
+		metadata = ev_window_get_metadata (window);
 		if (metadata) {
 			ev_metadata_set_string (metadata, "index-collapse", "");
 			index_expand = g_string_sized_new (GSTRING_INIT_SIZE);
@@ -903,7 +903,7 @@ ev_links_popup_cmd_expand_element (GSimpleAction *action,
 {
 	EvSidebarLinks *sidebar_links = EV_SIDEBAR_LINKS (user_data);
 	EvSidebarLinksPrivate *priv = sidebar_links->priv;
-	GtkNative *window;
+	EvWindow *window;
 	GtkTreeView *treeview;
 	EvMetadata *metadata;
 	GtkTreeSelection *selection;
@@ -923,9 +923,9 @@ ev_links_popup_cmd_expand_element (GSimpleAction *action,
 	if (!gtk_tree_view_row_expanded (treeview, path))
 		gtk_tree_view_expand_row (treeview, path, FALSE);
 
-	window = gtk_widget_get_native (GTK_WIDGET (sidebar_links));
-	if (EV_IS_WINDOW (window)) {
-		metadata = ev_window_get_metadata (EV_WINDOW (window));
+	window = ev_window_get_controller_from_widget (GTK_WIDGET (sidebar_links));
+	if (window) {
+		metadata = ev_window_get_metadata (window);
 		if (metadata) {
 			if (ev_metadata_get_string (metadata, "index-expand", &index_expand_chars))
 				index_expand = g_string_new (index_expand_chars);
@@ -1254,7 +1254,7 @@ job_finished_callback (EvJobLinks     *job,
 {
 	EvSidebarLinksPrivate *priv = sidebar_links->priv;
 	GtkTreeSelection *selection;
-	GtkNative *window;
+	EvWindow *window;
 	EvMetadata *metadata;
 	gchar *index_expand = NULL;
 	gchar *index_collapse = NULL;
@@ -1265,9 +1265,9 @@ job_finished_callback (EvJobLinks     *job,
 
 	g_clear_object (&priv->job);
 
-	window = gtk_widget_get_native (GTK_WIDGET (sidebar_links));
-	if (EV_IS_WINDOW (window)) {
-		metadata = ev_window_get_metadata (EV_WINDOW (window));
+	window = ev_window_get_controller_from_widget (GTK_WIDGET (sidebar_links));
+	if (window) {
+		metadata = ev_window_get_metadata (window);
 		if (metadata) {
 			ev_metadata_get_string (metadata, "index-expand", &index_expand);
 			ev_metadata_get_string (metadata, "index-collapse", &index_collapse);

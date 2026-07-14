@@ -33,7 +33,6 @@
 #include "ev-document-images.h"
 #include "ev-document-links.h"
 #include "ev-document-layers.h"
-#include "ev-document-media.h"
 #include "ev-document-misc.h"
 
 #include "ev-view.h"
@@ -56,6 +55,7 @@ enum {
 	SIGNAL_SELECTION_CHANGED,
 	SIGNAL_SYNC_SOURCE,
 	SIGNAL_ANNOT_ADDED,
+	SIGNAL_ANNOT_ACTIVATED,
 	SIGNAL_ANNOT_CANCEL_ADD,
 	SIGNAL_ANNOT_CHANGED,
 	SIGNAL_ANNOT_REMOVED,
@@ -110,6 +110,13 @@ typedef struct {
 #define ANNOT_POPUP_WINDOW_DEFAULT_WIDTH  200
 #define ANNOT_POPUP_WINDOW_DEFAULT_HEIGHT 150
 #define ANNOTATION_ICON_SIZE 24
+#define FREE_TEXT_DEFAULT_WIDTH  200
+#define FREE_TEXT_DEFAULT_HEIGHT 60
+#define FREE_TEXT_MIN_WIDTH      24
+#define FREE_TEXT_MIN_HEIGHT     18
+
+#define FREE_TEXT_EDITOR_ANNOTATION_KEY "ev-free-text-editor-annotation"
+#define FREE_TEXT_EDITOR_TEXT_VIEW_KEY  "ev-free-text-editor-text-view"
 
 #define LINK_PREVIEW_PAGE_RATIO 1.0 / 3.0     /* Size of popover with respect to page size */
 #define LINK_PREVIEW_HORIZONTAL_LINK_POS 0.5  /* as fraction of preview width */
@@ -157,12 +164,6 @@ static void       link_preview_delayed_show                  (EvView *view);
 static EvFormField *ev_view_get_form_field_at_location       (EvView             *view,
 							       gdouble            x,
 							       gdouble            y);
-/*** Media ***/
-static EvMedia     *ev_view_get_media_at_location            (EvView             *view,
-							      gdouble             x,
-							      gdouble             y);
-static gboolean     ev_view_find_player_for_media            (EvView             *view,
-							      EvMedia            *media);
 /*** Annotations ***/
 static GtkWidget    *get_window_for_annot 		     (EvView 		 *view,
 							      EvAnnotation	 *annot);
@@ -176,6 +177,10 @@ static void          show_annotation_windows                 (EvView            
 							      gint                page);
 static void          hide_annotation_windows                 (EvView             *view,
 							      gint                page);
+static void          ev_view_close_free_text_editor          (EvView             *view,
+							      gboolean            save);
+static void          ev_view_show_free_text_editor           (EvView             *view,
+							      EvAnnotation       *annot);
 static void	     ev_view_create_annotation_from_selection (EvView          *view,
 							       EvViewSelection *selection);
 /*** GtkWidget implementation ***/
@@ -216,6 +221,10 @@ static void       ev_view_reload_page                        (EvView            
 /*** Callbacks ***/
 static void       ev_view_change_page                        (EvView             *view,
 							      gint                new_page);
+static gint       go_to_next_page                            (EvView             *view,
+							      gint                page);
+static gint       go_to_previous_page                        (EvView             *view,
+							      gint                page);
 static void       job_finished_cb                            (EvPixbufCache      *pixbuf_cache,
 							      cairo_region_t     *region,
 							      EvView             *view);
@@ -1924,7 +1933,7 @@ goto_xyz_dest (EvView *view, EvLinkDest *dest)
 	zoom = ev_link_dest_get_zoom (dest, &change_zoom);
 	page = ev_link_dest_get_page (dest);
 
-	if (priv->allow_links_change_zoom && change_zoom && zoom > 1) {
+	if (priv->allow_links_change_zoom && change_zoom && zoom > 0) {
 		ev_document_model_set_sizing_mode (priv->model, EV_SIZING_FREE);
 		ev_document_model_set_scale (priv->model, zoom);
 	}
@@ -2057,7 +2066,65 @@ ev_view_link_to_current_view (EvView *view, EvLink **backlink)
 	g_object_unref (backlink_dest);
 
 	*backlink = ev_link_new ("Backlink", backlink_action);
+	/* Shell history uses this private marker to distinguish an exact saved
+	 * view from an ordinary PDF destination. */
+	g_object_set_data (G_OBJECT (*backlink), "evince-exact-history-view",
+	                   GINT_TO_POINTER (TRUE));
 	g_object_unref (backlink_action);
+}
+
+static void
+ev_view_emit_handle_link (EvView *view,
+			  EvLink *link)
+{
+	EvLink *backlink = NULL;
+
+	ev_view_link_to_current_view (view, &backlink);
+	g_signal_emit (view, signals[SIGNAL_HANDLE_LINK], 0, link, backlink);
+	g_object_unref (backlink);
+}
+
+static EvLink *
+ev_view_create_named_action_history_link (EvView       *view,
+					  EvLink       *link,
+					  EvLinkAction *action)
+{
+	EvViewPrivate *priv = GET_PRIVATE (view);
+	const gchar   *name = ev_link_action_get_name (action);
+	gint           current_page;
+	gint           target_page;
+	gint           n_pages;
+	EvLinkDest    *dest;
+	EvLinkAction  *dest_action;
+	EvLink        *history_link;
+
+	if (!name)
+		return NULL;
+
+	current_page = ev_document_model_get_page (priv->model);
+	n_pages = ev_document_get_n_pages (priv->document);
+
+	if (g_ascii_strcasecmp (name, "FirstPage") == 0)
+		target_page = 0;
+	else if (g_ascii_strcasecmp (name, "PrevPage") == 0)
+		target_page = go_to_previous_page (view, current_page);
+	else if (g_ascii_strcasecmp (name, "NextPage") == 0)
+		target_page = go_to_next_page (view, current_page);
+	else if (g_ascii_strcasecmp (name, "LastPage") == 0)
+		target_page = n_pages - 1;
+	else
+		return NULL;
+
+	if (target_page < 0 || target_page == current_page)
+		return NULL;
+
+	dest = ev_link_dest_new_page (target_page);
+	dest_action = ev_link_action_new_dest (dest);
+	history_link = ev_link_new (ev_link_get_title (link), dest_action);
+	g_object_unref (dest_action);
+	g_object_unref (dest);
+
+	return history_link;
 }
 
 void
@@ -2075,16 +2142,11 @@ ev_view_handle_link (EvView *view, EvLink *link)
 
 	switch (type) {
 	        case EV_LINK_ACTION_TYPE_GOTO_DEST: {
-			/* Build a synthetic Link representing our current view into the
-			 * document. */
-
 			EvLinkDest *dest;
-			EvLink     *backlink = NULL;
 
-			ev_view_link_to_current_view (view, &backlink);
-
-			g_signal_emit (view, signals[SIGNAL_HANDLE_LINK], 0, link, backlink);
-
+			/* Record a synthetic link representing our current view before
+			 * following the destination. */
+			ev_view_emit_handle_link (view, link);
 			dest = ev_link_action_get_dest (action);
 			ev_view_goto_dest (view, dest);
 		}
@@ -2124,9 +2186,22 @@ ev_view_handle_link (EvView *view, EvLink *link)
 	        case EV_LINK_ACTION_TYPE_GOTO_REMOTE:
 	        case EV_LINK_ACTION_TYPE_EXTERNAL_URI:
 	        case EV_LINK_ACTION_TYPE_LAUNCH:
-	        case EV_LINK_ACTION_TYPE_NAMED:
 	        case EV_LINK_ACTION_TYPE_RESET_FORM:
 			g_signal_emit (view, signals[SIGNAL_EXTERNAL_LINK], 0, action);
+			break;
+	        case EV_LINK_ACTION_TYPE_NAMED: {
+			EvLink *history_link;
+
+			/* Page-navigation named actions are local and deterministic, so
+			 * represent their target as a regular destination in history. */
+			history_link = ev_view_create_named_action_history_link (view, link, action);
+			if (history_link) {
+				ev_view_emit_handle_link (view, history_link);
+				g_object_unref (history_link);
+			}
+
+			g_signal_emit (view, signals[SIGNAL_EXTERNAL_LINK], 0, action);
+		}
 			break;
 	}
 }
@@ -2325,7 +2400,6 @@ ev_view_handle_cursor_over_xy (EvView *view, gint x, gint y, gboolean from_motio
 	EvLink       *link;
 	EvFormField  *field;
 	EvAnnotation *annot = NULL;
-	EvMedia      *media;
 
 	if (priv->cursor == EV_VIEW_CURSOR_HIDDEN)
 		return;
@@ -2351,6 +2425,14 @@ ev_view_handle_cursor_over_xy (EvView *view, gint x, gint y, gboolean from_motio
 		return;
 	}
 
+	if (priv->interaction_mode == EV_VIEW_INTERACTION_MODE_HAND) {
+		ev_view_link_preview_popover_cleanup (view);
+		priv->link_preview.link = NULL;
+		if (priv->cursor != EV_VIEW_CURSOR_GRAB)
+			ev_view_set_cursor (view, EV_VIEW_CURSOR_GRAB);
+		return;
+	}
+
 	link = ev_view_get_link_at_location (view, x, y);
 	if (link) {
 		handle_cursor_over_link (view, link, x, y, from_motion);
@@ -2362,31 +2444,103 @@ ev_view_handle_cursor_over_xy (EvView *view, gint x, gint y, gboolean from_motio
 			if (field->is_read_only) {
 				if (priv->cursor == EV_VIEW_CURSOR_LINK ||
 				    priv->cursor == EV_VIEW_CURSOR_IBEAM ||
-				    priv->cursor == EV_VIEW_CURSOR_DRAG)
+				    priv->cursor == EV_VIEW_CURSOR_DRAG ||
+				    priv->cursor == EV_VIEW_CURSOR_GRAB)
 					ev_view_set_cursor (view, EV_VIEW_CURSOR_NORMAL);
 			} else if (EV_IS_FORM_FIELD_TEXT (field)) {
 				ev_view_set_cursor (view, EV_VIEW_CURSOR_IBEAM);
 			} else {
 				ev_view_set_cursor (view, EV_VIEW_CURSOR_LINK);
 			}
-		} else if ((media = ev_view_get_media_at_location (view, x, y))) {
-			if (!ev_view_find_player_for_media (view, media))
-				ev_view_set_cursor (view, EV_VIEW_CURSOR_LINK);
-			else
-				ev_view_set_cursor (view, EV_VIEW_CURSOR_NORMAL);
 		} else if ((annot = ev_view_get_annotation_at_location (view, x, y))) {
 			ev_view_set_cursor (view, EV_VIEW_CURSOR_LINK);
-		} else if (location_in_text (view, x + priv->scroll_x, y + priv->scroll_y)) {
+		} else if (priv->interaction_mode == EV_VIEW_INTERACTION_MODE_TEXT &&
+		           location_in_text (view, x + priv->scroll_x, y + priv->scroll_y)) {
 			ev_view_set_cursor (view, EV_VIEW_CURSOR_IBEAM);
 		} else {
 			if (priv->cursor == EV_VIEW_CURSOR_LINK ||
 			    priv->cursor == EV_VIEW_CURSOR_IBEAM ||
 			    priv->cursor == EV_VIEW_CURSOR_DRAG ||
 			    priv->cursor == EV_VIEW_CURSOR_AUTOSCROLL ||
-			    priv->cursor == EV_VIEW_CURSOR_ADD)
+			    priv->cursor == EV_VIEW_CURSOR_ADD ||
+			    priv->cursor == EV_VIEW_CURSOR_GRAB)
 				ev_view_set_cursor (view, EV_VIEW_CURSOR_NORMAL);
 		}
 	}
+}
+
+static void
+ev_view_cancel_drag_interaction (EvView *view)
+{
+	EvViewPrivate *priv = GET_PRIVATE (view);
+
+	priv->drag_info.in_drag = FALSE;
+	g_clear_handle_id (&priv->drag_info.drag_timeout_id, g_source_remove);
+	g_clear_handle_id (&priv->drag_info.release_timeout_id, g_source_remove);
+	priv->drag_info.momentum.x = 0;
+	priv->drag_info.momentum.y = 0;
+}
+
+static void
+ev_view_restore_interaction_cursor (EvView *view)
+{
+	EvViewPrivate *priv = GET_PRIVATE (view);
+	gint x, y;
+
+	if (priv->cursor == EV_VIEW_CURSOR_HIDDEN)
+		return;
+
+	if (ev_document_misc_get_pointer_position_impl (GTK_WIDGET (view), &x, &y)) {
+		ev_view_handle_cursor_over_xy (view, x, y, FALSE);
+		return;
+	}
+
+	ev_view_set_cursor (view,
+	                    priv->interaction_mode == EV_VIEW_INTERACTION_MODE_HAND ?
+	                    EV_VIEW_CURSOR_GRAB : EV_VIEW_CURSOR_NORMAL);
+}
+
+void
+ev_view_set_interaction_mode (EvView                *view,
+			      EvViewInteractionMode  mode)
+{
+	EvViewPrivate *priv;
+
+	g_return_if_fail (EV_IS_VIEW (view));
+	g_return_if_fail (mode >= EV_VIEW_INTERACTION_MODE_POINTER &&
+	                  mode <= EV_VIEW_INTERACTION_MODE_HAND);
+
+	priv = GET_PRIVATE (view);
+	if (priv->interaction_mode == mode)
+		return;
+
+	if (priv->adding_annot_info.adding_annot)
+		ev_view_cancel_add_annotation (view);
+	if (priv->scroll_info.autoscrolling)
+		ev_view_autoscroll_stop (view);
+	if (mode != EV_VIEW_INTERACTION_MODE_TEXT && priv->selection_info.selections)
+		clear_selection (view);
+	g_clear_handle_id (&priv->selection_scroll_id, g_source_remove);
+	g_clear_handle_id (&priv->selection_update_id, g_source_remove);
+	ev_view_cancel_drag_interaction (view);
+
+	priv->interaction_mode = mode;
+	priv->pressed_button = -1;
+	priv->selection_info.in_select = FALSE;
+	priv->selection_info.in_drag = FALSE;
+
+	ev_view_restore_interaction_cursor (view);
+}
+
+EvViewInteractionMode
+ev_view_get_interaction_mode (EvView *view)
+{
+	EvViewPrivate *priv;
+
+	g_return_val_if_fail (EV_IS_VIEW (view), EV_VIEW_INTERACTION_MODE_TEXT);
+	priv = GET_PRIVATE (view);
+
+	return priv->interaction_mode;
 }
 
 /*** Images ***/
@@ -3070,97 +3224,271 @@ ev_view_handle_form_field (EvView      *view,
 
 }
 
-/* Media */
-static EvMapping *
-get_media_mapping_at_location (EvView *view,
-			       gdouble x,
-			       gdouble y,
-			       gint *page)
+/* Annotations */
+static void
+free_text_editor_load_style (GtkWidget    *frame,
+			     GtkWidget    *text_view,
+			     EvAnnotation *annot)
 {
-	EvViewPrivate *priv = GET_PRIVATE (view);
-	gint x_new = 0, y_new = 0;
-	EvMappingList *media_mapping;
+	GtkCssProvider *provider;
+	EvAnnotationFreeText *free_text = EV_ANNOTATION_FREE_TEXT (annot);
+	GdkRGBA color;
+	gchar font_size[G_ASCII_DTOSTR_BUF_SIZE];
+	g_autofree gchar *color_string = NULL;
+	g_autofree gchar *escaped_family = NULL;
+	g_autofree gchar *css = NULL;
 
-	if (!EV_IS_DOCUMENT_MEDIA (priv->document))
-		return NULL;
-
-	if (!get_doc_point_from_location (view, x, y, page, &x_new, &y_new))
-		return NULL;
-
-	media_mapping = ev_page_cache_get_media_mapping (priv->page_cache, *page);
-
-	return media_mapping ? ev_mapping_list_get (media_mapping, x_new, y_new) : NULL;
-}
-
-static EvMedia *
-ev_view_get_media_at_location (EvView  *view,
-			       gdouble  x,
-			       gdouble  y)
-{
-	EvMapping *media_mapping;
-	gint       page;
-
-	media_mapping = get_media_mapping_at_location (view, x, y, &page);
-
-	return media_mapping ? media_mapping->data : NULL;
-}
-
-static gboolean
-ev_view_find_player_for_media (EvView  *view,
-			       EvMedia *media)
-{
-	for (GtkWidget *child = gtk_widget_get_first_child (GTK_WIDGET (view));
-		child != NULL;
-		child = gtk_widget_get_next_sibling (child))
-	{
-		if (!GTK_IS_VIDEO (child))
-			continue;
-
-		if (g_object_get_data (G_OBJECT(child), "media") == media)
-			return TRUE;
-	}
-
-	return FALSE;
+	provider = gtk_css_provider_new ();
+	ev_annotation_get_rgba (annot, &color);
+	color_string = gdk_rgba_to_string (&color);
+	escaped_family = g_strescape (
+		ev_annotation_free_text_get_font_family (free_text), NULL);
+	g_ascii_formatd (font_size, sizeof (font_size), "%.1f",
+	                 ev_annotation_free_text_get_font_size (free_text));
+	css = g_strdup_printf (
+		"textview.ev-free-text-editor-text, "
+		"textview.ev-free-text-editor-text text { "
+		"color: %s; font-family: \"%s\"; font-size: %spt; }",
+		color_string,
+		escaped_family ? escaped_family : "Sans",
+		font_size);
+#if GTK_CHECK_VERSION(4, 12, 0)
+	gtk_css_provider_load_from_string (provider, css);
+#else
+	gtk_css_provider_load_from_data (provider, css, -1);
+#endif
+	gtk_style_context_add_provider (
+		gtk_widget_get_style_context (text_view),
+		GTK_STYLE_PROVIDER (provider),
+		GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+	/* Keep our reference until the editor frame is destroyed. The text view's
+	 * style context owns its independent provider reference. */
+	g_object_set_data_full (G_OBJECT (frame), "ev-free-text-editor-style",
+	                        provider, g_object_unref);
 }
 
 static void
-ev_view_handle_media (EvView  *view,
-		      EvMedia *media)
+ev_view_commit_free_text_editor_contents (EvView *view)
 {
 	EvViewPrivate *priv = GET_PRIVATE (view);
-	GtkWidget     *player;
-	EvMappingList *media_mapping;
-	EvMapping     *mapping;
-	GdkRectangle   render_area;
-	guint          page;
-	GFile	      *uri;
+	GtkWidget *frame = priv->free_text_editor;
+	GtkWidget *text_view;
+	GtkTextBuffer *buffer;
+	GtkTextIter start, end;
+	EvAnnotation *annot;
+	g_autofree gchar *contents = NULL;
+	gboolean changed;
+	guint page;
 
-	page = ev_media_get_page_index (media);
-	media_mapping = ev_page_cache_get_media_mapping (priv->page_cache, page);
-
-	/* TODO: focus? */
-
-	if (ev_view_find_player_for_media (view, media))
+	if (!frame)
 		return;
 
-	uri = g_file_new_for_uri (ev_media_get_uri (media));
-	player = gtk_video_new_for_file (uri);
-	gtk_video_set_autoplay (GTK_VIDEO (player), TRUE);
-	g_object_unref (uri);
+	text_view = g_object_get_data (G_OBJECT (frame),
+	                               FREE_TEXT_EDITOR_TEXT_VIEW_KEY);
+	annot = g_object_get_data (G_OBJECT (frame),
+	                          FREE_TEXT_EDITOR_ANNOTATION_KEY);
+	if (!annot || !GTK_IS_TEXT_VIEW (text_view))
+		return;
 
-	g_object_set_data_full (G_OBJECT (player), "media",
-				g_object_ref (media),
-				(GDestroyNotify)g_object_unref);
+	g_object_ref (annot);
+	buffer = gtk_text_view_get_buffer (GTK_TEXT_VIEW (text_view));
 
-	mapping = ev_mapping_list_find (media_mapping, media);
-	_ev_view_transform_doc_rect_to_view_rect (view, page, &mapping->area, &render_area);
-	render_area.x -= priv->scroll_x;
-	render_area.y -= priv->scroll_y;
+	gtk_text_buffer_get_bounds (buffer, &start, &end);
+	contents = gtk_text_buffer_get_text (buffer, &start, &end, FALSE);
+	changed = ev_annotation_set_contents (annot, contents);
+	page = ev_annotation_get_page_index (annot);
 
-	ev_view_put (view, player, render_area.x, render_area.y, page, &mapping->area);
+	if (changed && EV_IS_DOCUMENT_ANNOTATIONS (priv->document)) {
+		ev_document_doc_mutex_lock ();
+		ev_document_annotations_save_annotation (
+			EV_DOCUMENT_ANNOTATIONS (priv->document), annot,
+			EV_ANNOTATIONS_SAVE_CONTENTS);
+		ev_document_doc_mutex_unlock ();
+		ev_view_reload_page (view, page, NULL);
+		g_signal_emit (view, signals[SIGNAL_ANNOT_CHANGED], 0, annot);
+	}
+
+	g_clear_object (&annot);
 }
 
-/* Annotations */
+/**
+ * ev_view_commit_pending_annotation_edit:
+ * @view: an #EvView
+ *
+ * Synchronizes a visible inline annotation editor with the document without
+ * closing the editor. Call this before saving, printing, reloading, or checking
+ * whether the document has unsaved changes.
+ */
+void
+ev_view_commit_pending_annotation_edit (EvView *view)
+{
+	g_return_if_fail (EV_IS_VIEW (view));
+
+	ev_view_commit_free_text_editor_contents (view);
+}
+
+static void
+ev_view_close_free_text_editor (EvView   *view,
+				gboolean  save)
+{
+	EvViewPrivate *priv = GET_PRIVATE (view);
+	GtkWidget *frame = priv->free_text_editor;
+
+	if (!frame)
+		return;
+
+	/* Saving emits annot-changed, so retain the frame and tolerate handlers
+	 * that synchronously close or replace the editor. */
+	g_object_ref (frame);
+	g_clear_handle_id (&priv->free_text_editor_commit_idle, g_source_remove);
+	if (save)
+		ev_view_commit_free_text_editor_contents (view);
+	if (priv->free_text_editor == frame)
+		priv->free_text_editor = NULL;
+	if (gtk_widget_get_parent (frame) == GTK_WIDGET (view))
+		gtk_widget_unparent (frame);
+	g_object_unref (frame);
+}
+
+static gboolean
+free_text_editor_commit_idle_cb (gpointer data)
+{
+	EvView *view = EV_VIEW (data);
+	EvViewPrivate *priv = GET_PRIVATE (view);
+	GtkWidget *text_view = NULL;
+
+	priv->free_text_editor_commit_idle = 0;
+	if (priv->free_text_editor)
+		text_view = g_object_get_data (G_OBJECT (priv->free_text_editor),
+		                               FREE_TEXT_EDITOR_TEXT_VIEW_KEY);
+	if (!text_view || !gtk_widget_has_focus (text_view))
+		ev_view_close_free_text_editor (view, TRUE);
+
+	return G_SOURCE_REMOVE;
+}
+
+static void
+free_text_editor_focus_changed_cb (GtkWidget  *text_view,
+				   GParamSpec *pspec,
+				   EvView     *view)
+{
+	EvViewPrivate *priv = GET_PRIVATE (view);
+
+	(void) pspec;
+	if (gtk_widget_has_focus (text_view) ||
+	    priv->free_text_editor_commit_idle)
+		return;
+
+	priv->free_text_editor_commit_idle =
+		g_idle_add_full (G_PRIORITY_DEFAULT_IDLE,
+		                 free_text_editor_commit_idle_cb,
+		                 g_object_ref (view), g_object_unref);
+}
+
+static gboolean
+free_text_editor_key_pressed_cb (GtkEventControllerKey *controller,
+				 guint                  keyval,
+				 guint                  keycode,
+				 GdkModifierType        state,
+				 EvView                *view)
+{
+	GdkModifierType modifiers = state & gtk_accelerator_get_default_mod_mask ();
+	gboolean finish = keyval == GDK_KEY_Escape ||
+		((keyval == GDK_KEY_Return || keyval == GDK_KEY_KP_Enter) &&
+		 modifiers == GDK_CONTROL_MASK);
+
+	(void) controller;
+	(void) keycode;
+	if (!finish)
+		return GDK_EVENT_PROPAGATE;
+
+	ev_view_close_free_text_editor (view, TRUE);
+	gtk_widget_grab_focus (GTK_WIDGET (view));
+	return GDK_EVENT_STOP;
+}
+
+static void
+ev_view_show_free_text_editor (EvView       *view,
+			       EvAnnotation *annot)
+{
+	EvViewPrivate *priv = GET_PRIVATE (view);
+	GtkWidget *frame;
+	GtkWidget *scroller;
+	GtkWidget *text_view;
+	GtkEventController *key_controller;
+	GtkTextBuffer *buffer;
+	GtkTextIter end;
+	EvRectangle area;
+	const gchar *contents;
+	guint page;
+
+	g_return_if_fail (EV_IS_ANNOTATION_FREE_TEXT (annot));
+
+	if (priv->free_text_editor &&
+	    g_object_get_data (G_OBJECT (priv->free_text_editor),
+	                       FREE_TEXT_EDITOR_ANNOTATION_KEY) == annot) {
+		text_view = g_object_get_data (G_OBJECT (priv->free_text_editor),
+		                               FREE_TEXT_EDITOR_TEXT_VIEW_KEY);
+		gtk_widget_grab_focus (text_view);
+		return;
+	}
+
+	ev_view_close_free_text_editor (view, TRUE);
+
+	frame = gtk_frame_new (NULL);
+	gtk_widget_add_css_class (frame, "ev-free-text-editor");
+	gtk_widget_set_overflow (frame, GTK_OVERFLOW_HIDDEN);
+	gtk_widget_set_tooltip_text (
+		frame, _("Type text. Press Ctrl+Enter or Escape to finish."));
+	gtk_accessible_update_property (
+		GTK_ACCESSIBLE (frame), GTK_ACCESSIBLE_PROPERTY_LABEL,
+		_("Text annotation editor"), -1);
+
+	scroller = gtk_scrolled_window_new ();
+	gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (scroller),
+	                                GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+	text_view = gtk_text_view_new ();
+	gtk_widget_add_css_class (text_view, "ev-free-text-editor-text");
+	gtk_text_view_set_wrap_mode (GTK_TEXT_VIEW (text_view), GTK_WRAP_WORD_CHAR);
+	gtk_text_view_set_accepts_tab (GTK_TEXT_VIEW (text_view), FALSE);
+	gtk_text_view_set_left_margin (GTK_TEXT_VIEW (text_view), 6);
+	gtk_text_view_set_right_margin (GTK_TEXT_VIEW (text_view), 6);
+	gtk_text_view_set_top_margin (GTK_TEXT_VIEW (text_view), 4);
+	gtk_text_view_set_bottom_margin (GTK_TEXT_VIEW (text_view), 4);
+	gtk_accessible_update_property (
+		GTK_ACCESSIBLE (text_view), GTK_ACCESSIBLE_PROPERTY_LABEL,
+		_("Annotation text"), -1);
+	gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scroller), text_view);
+	gtk_frame_set_child (GTK_FRAME (frame), scroller);
+
+	g_object_set_data_full (G_OBJECT (frame),
+	                        FREE_TEXT_EDITOR_ANNOTATION_KEY,
+	                        g_object_ref (annot), g_object_unref);
+	g_object_set_data (G_OBJECT (frame), FREE_TEXT_EDITOR_TEXT_VIEW_KEY,
+	                   text_view);
+	free_text_editor_load_style (frame, text_view, annot);
+
+	buffer = gtk_text_view_get_buffer (GTK_TEXT_VIEW (text_view));
+	contents = ev_annotation_get_contents (annot);
+	gtk_text_buffer_set_text (buffer, contents ? contents : "", -1);
+	gtk_text_buffer_get_end_iter (buffer, &end);
+	gtk_text_buffer_place_cursor (buffer, &end);
+
+	g_signal_connect (text_view, "notify::has-focus",
+	                  G_CALLBACK (free_text_editor_focus_changed_cb), view);
+	key_controller = gtk_event_controller_key_new ();
+	g_signal_connect (key_controller, "key-pressed",
+	                  G_CALLBACK (free_text_editor_key_pressed_cb), view);
+	gtk_widget_add_controller (text_view, key_controller);
+
+	ev_annotation_get_area (annot, &area);
+	page = ev_annotation_get_page_index (annot);
+	priv->free_text_editor = frame;
+	ev_view_put_to_doc_rect (view, frame, page, &area);
+	gtk_widget_set_visible (frame, TRUE);
+	gtk_widget_grab_focus (text_view);
+}
+
 static GtkWidget *
 get_window_for_annot (EvView       *view,
 		      EvAnnotation *annot)
@@ -3292,6 +3620,8 @@ ev_view_annotation_save_contents (EvView       *view,
 	ev_document_annotations_save_annotation (EV_DOCUMENT_ANNOTATIONS (priv->document),
 						 annot, EV_ANNOTATIONS_SAVE_CONTENTS);
 	ev_document_doc_mutex_unlock ();
+	if (EV_IS_ANNOTATION_FREE_TEXT (annot))
+		ev_view_reload_page (view, ev_annotation_get_page_index (annot), NULL);
 	g_signal_emit (view, signals[SIGNAL_ANNOT_CHANGED], 0, annot);
 }
 
@@ -3496,6 +3826,12 @@ ev_view_annotation_create_show_popup_window (EvView       *view,
 					     EvAnnotation *annot)
 {
 	GtkWindow  *parent;
+
+	if (EV_IS_ANNOTATION_FREE_TEXT (annot)) {
+		ev_view_show_free_text_editor (view, annot);
+		return;
+	}
+
 	/* the annotation window might already exist */
 	GtkWidget  *window = get_window_for_annot (view, annot);
 
@@ -3515,6 +3851,18 @@ ev_view_handle_annotation (EvView       *view,
 			   guint32       timestamp)
 {
 	EvViewPrivate *priv = GET_PRIVATE (view);
+
+	if (EV_IS_ANNOTATION_FREE_TEXT (annot)) {
+		ev_view_annotation_create_show_popup_window (view, annot);
+		return;
+	}
+	if (EV_IS_ANNOTATION_TEXT_MARKUP (annot)) {
+		/* Text markup is configured through the properties dialog. Do not open
+		 * the generic annotation note window on a primary-button click. */
+		g_signal_emit (view, signals[SIGNAL_ANNOT_ACTIVATED], 0, annot);
+		return;
+	}
+
 	if (EV_IS_ANNOTATION_MARKUP (annot)) {
 		GtkWidget *window;
 
@@ -3605,19 +3953,47 @@ ev_view_create_annotation_real (EvView *view,
 	ev_document_doc_mutex_lock ();
 	page = ev_document_get_page (priv->document, annot_page);
         switch (priv->adding_annot_info.type) {
-        case EV_ANNOTATION_TYPE_TEXT:
-                doc_rect.x1 = end.x;
+	        case EV_ANNOTATION_TYPE_TEXT:
+	                doc_rect.x1 = end.x;
                 doc_rect.y1 = end.y;
                 doc_rect.x2 = doc_rect.x1 + ANNOTATION_ICON_SIZE;
                 doc_rect.y2 = doc_rect.y1 + ANNOTATION_ICON_SIZE;
-                annot = ev_annotation_text_new (page);
-                break;
+	                annot = ev_annotation_text_new (page);
+	                break;
+	case EV_ANNOTATION_TYPE_FREE_TEXT:
+		color = priv->free_text_annotation_color;
+		doc_rect.x1 = start.x;
+		doc_rect.y1 = start.y;
+		doc_rect.x2 = doc_rect.x1 + FREE_TEXT_DEFAULT_WIDTH;
+		doc_rect.y2 = doc_rect.y1 + FREE_TEXT_DEFAULT_HEIGHT;
+		annot = ev_annotation_free_text_new (page);
+		ev_annotation_free_text_set_font_family (EV_ANNOTATION_FREE_TEXT (annot),
+		                                         priv->free_text_annotation_font_family);
+		ev_annotation_free_text_set_font_size (EV_ANNOTATION_FREE_TEXT (annot),
+		                                       priv->free_text_annotation_font_size);
+		break;
 	case EV_ANNOTATION_TYPE_TEXT_MARKUP:
+		color = priv->text_markup_annotation_colors[priv->adding_annot_info.text_markup_type];
 		doc_rect.x1 = start.x;
 		doc_rect.y1 = start.y;
 		doc_rect.x2 = end.x;
 		doc_rect.y2 = end.y;
-		annot = ev_annotation_text_markup_highlight_new (page);
+		switch (priv->adding_annot_info.text_markup_type) {
+		case EV_ANNOTATION_TEXT_MARKUP_HIGHLIGHT:
+			annot = ev_annotation_text_markup_highlight_new (page);
+			break;
+		case EV_ANNOTATION_TEXT_MARKUP_STRIKE_OUT:
+			annot = ev_annotation_text_markup_strike_out_new (page);
+			break;
+		case EV_ANNOTATION_TEXT_MARKUP_UNDERLINE:
+			annot = ev_annotation_text_markup_underline_new (page);
+			break;
+		case EV_ANNOTATION_TEXT_MARKUP_SQUIGGLY:
+			annot = ev_annotation_text_markup_squiggly_new (page);
+			break;
+		default:
+			g_assert_not_reached ();
+		}
 		break;
 	case EV_ANNOTATION_TYPE_ATTACHMENT:
 		/* TODO */
@@ -3632,7 +4008,7 @@ ev_view_create_annotation_real (EvView *view,
 	ev_annotation_set_area (annot, &doc_rect);
 	ev_annotation_set_rgba (annot, &color);
 
-	if (EV_IS_ANNOTATION_MARKUP (annot)) {
+	if (EV_IS_ANNOTATION_MARKUP (annot) && !EV_IS_ANNOTATION_FREE_TEXT (annot)) {
 		popup_rect.x1 = doc_rect.x2;
 		popup_rect.x2 = popup_rect.x1 + ANNOT_POPUP_WINDOW_DEFAULT_WIDTH;
 		popup_rect.y1 = doc_rect.y2;
@@ -3645,6 +4021,19 @@ ev_view_create_annotation_real (EvView *view,
 			      "label", g_get_real_name (),
 			      "opacity", 1.0,
 			      NULL);
+	} else if (EV_IS_ANNOTATION_FREE_TEXT (annot)) {
+		popup_rect.x1 = doc_rect.x2;
+		popup_rect.x2 = popup_rect.x1 + ANNOT_POPUP_WINDOW_DEFAULT_WIDTH;
+		popup_rect.y1 = doc_rect.y1;
+		popup_rect.y2 = popup_rect.y1 + ANNOT_POPUP_WINDOW_DEFAULT_HEIGHT;
+		g_object_set (annot,
+		              "rectangle", &popup_rect,
+		              "can-have-popup", TRUE,
+		              "has-popup", FALSE,
+		              "popup-is-open", FALSE,
+		              "label", g_get_real_name (),
+		              "opacity", 1.0,
+		              NULL);
 	}
 	ev_document_annotations_add_annotation (EV_DOCUMENT_ANNOTATIONS (priv->document),
 						annot, &doc_rect);
@@ -3772,12 +4161,44 @@ ev_view_begin_add_annotation (EvView          *view,
 	EvViewPrivate *priv = GET_PRIVATE (view);
 	if (annot_type == EV_ANNOTATION_TYPE_UNKNOWN)
 		return;
+	if (annot_type == EV_ANNOTATION_TYPE_TEXT_MARKUP) {
+		ev_view_begin_add_text_markup_annotation (view, EV_ANNOTATION_TEXT_MARKUP_HIGHLIGHT);
+		return;
+	}
 
 	if (priv->adding_annot_info.adding_annot)
 		return;
 
 	priv->adding_annot_info.adding_annot = TRUE;
 	priv->adding_annot_info.type = annot_type;
+	ev_view_set_cursor (view, EV_VIEW_CURSOR_ADD);
+}
+
+/**
+ * ev_view_begin_add_text_markup_annotation:
+ * @view: #EvView instance
+ * @markup_type: the text markup annotation type to add
+ *
+ * Begins interactive creation of a Text Markup annotation of @markup_type.
+ */
+void
+ev_view_begin_add_text_markup_annotation (EvView                     *view,
+					  EvAnnotationTextMarkupType markup_type)
+{
+	EvViewPrivate *priv;
+
+	g_return_if_fail (EV_IS_VIEW (view));
+	g_return_if_fail (markup_type >= EV_ANNOTATION_TEXT_MARKUP_HIGHLIGHT &&
+			  markup_type <= EV_ANNOTATION_TEXT_MARKUP_SQUIGGLY);
+
+	priv = GET_PRIVATE (view);
+
+	if (priv->adding_annot_info.adding_annot)
+		return;
+
+	priv->adding_annot_info.adding_annot = TRUE;
+	priv->adding_annot_info.type = EV_ANNOTATION_TYPE_TEXT_MARKUP;
+	priv->adding_annot_info.text_markup_type = markup_type;
 	ev_view_set_cursor (view, EV_VIEW_CURSOR_ADD);
 }
 
@@ -3822,6 +4243,10 @@ ev_view_remove_annotation (EvView       *view,
 	g_object_ref (annot);
 
         page = ev_annotation_get_page_index (annot);
+	if (priv->free_text_editor &&
+	    g_object_get_data (G_OBJECT (priv->free_text_editor),
+	                       FREE_TEXT_EDITOR_ANNOTATION_KEY) == annot)
+		ev_view_close_free_text_editor (view, FALSE);
 
         if (EV_IS_ANNOTATION_MARKUP (annot))
 		ev_view_remove_window_child_for_annot (view, page, annot);
@@ -5496,13 +5921,20 @@ ev_view_button_press_event (GtkGestureClick	*gesture,
 		return;
 	}
 
+	/* Hand mode reserves primary-button drags for the dedicated pan gesture.
+	 * Middle-button panning remains available in every mode. */
+	if (button == GDK_BUTTON_PRIMARY &&
+	    priv->interaction_mode == EV_VIEW_INTERACTION_MODE_HAND) {
+		priv->pressed_button = -1;
+		return;
+	}
+
 	switch (button) {
 	        case GDK_BUTTON_PRIMARY: {
 			EvImage *image;
 			EvAnnotation *annot;
 			EvFormField *field;
 			EvMapping *link;
-			EvMedia *media;
 			gint page;
 
 			if (state & GDK_CONTROL_MASK) {
@@ -5510,7 +5942,8 @@ ev_view_button_press_event (GtkGestureClick	*gesture,
 				return;
 			}
 
-			if (EV_IS_SELECTION (priv->document) && priv->selection_info.selections) {
+			if (priv->interaction_mode == EV_VIEW_INTERACTION_MODE_TEXT &&
+			    EV_IS_SELECTION (priv->document) && priv->selection_info.selections) {
 				if (n_press == 3) {
 					start_selection_for_event (view, x, y, n_press);
 				} else if (state & GDK_SHIFT_MASK) {
@@ -5530,10 +5963,9 @@ ev_view_button_press_event (GtkGestureClick	*gesture,
 						ev_view_pend_cursor_blink (view);
 					}
 				}
-			} else if ((media = ev_view_get_media_at_location (view, x, y))) {
-				ev_view_handle_media (view, media);
 			} else if ((annot = ev_view_get_annotation_at_location (view, x, y))) {
-				if (EV_IS_ANNOTATION_TEXT (annot)) {
+				if (EV_IS_ANNOTATION_TEXT (annot) ||
+				    EV_IS_ANNOTATION_FREE_TEXT (annot)) {
 					EvRectangle  current_area;
 					GdkPoint     view_point;
 					EvPoint      doc_point;
@@ -5592,10 +6024,12 @@ ev_view_button_press_event (GtkGestureClick	*gesture,
 					gtk_widget_queue_draw (widget);
 				}
 
-				if (EV_IS_SELECTION (priv->document))
+				if (priv->interaction_mode == EV_VIEW_INTERACTION_MODE_TEXT &&
+				    EV_IS_SELECTION (priv->document))
 					start_selection_for_event (view, x, y, n_press);
 
-				if (position_caret_cursor_for_event (view, x, y, TRUE)) {
+				if (priv->interaction_mode == EV_VIEW_INTERACTION_MODE_TEXT &&
+				    position_caret_cursor_for_event (view, x, y, TRUE)) {
 					priv->cursor_blink_time = 0;
 					ev_view_pend_cursor_blink (view);
 				}
@@ -5617,8 +6051,10 @@ ev_view_drag_update_momentum (EvView *view)
 {
 	int i;
 	EvViewPrivate *priv = GET_PRIVATE (view);
-	if (!priv->drag_info.in_drag)
+	if (!priv->drag_info.in_drag) {
+		priv->drag_info.drag_timeout_id = 0;
 		return G_SOURCE_REMOVE;
+	}
 
 	for (i = DRAG_HISTORY - 1; i > 0; i--) {
 		priv->drag_info.buffer[i].x = priv->drag_info.buffer[i-1].x;
@@ -5678,10 +6114,12 @@ ev_view_scroll_drag_release (EvView *view)
 				       v_upper - v_page_size));
 
 	if (((priv->drag_info.momentum.x < 1) && (priv->drag_info.momentum.x > -1)) &&
-	    ((priv->drag_info.momentum.y < 1) && (priv->drag_info.momentum.y > -1)))
+	    ((priv->drag_info.momentum.y < 1) && (priv->drag_info.momentum.y > -1))) {
+		priv->drag_info.release_timeout_id = 0;
 		return G_SOURCE_REMOVE;
-	else
+	} else {
 		return G_SOURCE_CONTINUE;
+	}
 }
 
 static void
@@ -5691,15 +6129,18 @@ middle_clicked_drag_begin_cb (GtkGestureDrag	*self,
 			      EvView		*view)
 {
 	EvViewPrivate *priv = GET_PRIVATE (view);
+
+	(void) self;
 	/* use root coordinates as reference point because
 	 * scrolling changes window relative coordinates */
+	priv->drag_info.in_drag = FALSE;
+	g_clear_handle_id (&priv->drag_info.drag_timeout_id, g_source_remove);
+	g_clear_handle_id (&priv->drag_info.release_timeout_id, g_source_remove);
 	priv->drag_info.hadj = gtk_adjustment_get_value (priv->hadjustment);
 	priv->drag_info.vadj = gtk_adjustment_get_value (priv->vadjustment);
 
 	ev_view_set_cursor (view, EV_VIEW_CURSOR_DRAG);
 
-	priv->drag_info.drag_timeout_id = g_timeout_add (10,
-				(GSourceFunc)ev_view_drag_update_momentum, view);
 	/* Set 100 to choose how long it takes to build up momentum */
 	/* Clear out previous momentum info: */
 	for (int i = 0; i < DRAG_HISTORY; i++) {
@@ -5710,6 +6151,8 @@ middle_clicked_drag_begin_cb (GtkGestureDrag	*self,
 	priv->drag_info.momentum.y = 0;
 
 	priv->drag_info.in_drag = TRUE;
+	priv->drag_info.drag_timeout_id = g_timeout_add (
+		10, (GSourceFunc)ev_view_drag_update_momentum, view);
 }
 
 static void
@@ -5719,10 +6162,15 @@ middle_clicked_drag_end_cb (GtkGestureDrag	*self,
 			    EvView		*view)
 {
 	EvViewPrivate *priv = GET_PRIVATE (view);
+
+	(void) self;
+	(void) offset_x;
+	(void) offset_y;
+	g_clear_handle_id (&priv->drag_info.drag_timeout_id, g_source_remove);
+	g_clear_handle_id (&priv->drag_info.release_timeout_id, g_source_remove);
+	priv->drag_info.in_drag = FALSE;
 	priv->drag_info.release_timeout_id =
 			g_timeout_add (20, (GSourceFunc)ev_view_scroll_drag_release, view);
-
-	priv->drag_info.in_drag = FALSE;
 }
 
 static void
@@ -5731,8 +6179,8 @@ middle_clicked_drag_update_cb (GtkGestureDrag	*self,
 			       gdouble		 offset_y,
 			       EvView		*view)
 {
-	GdkEvent *event = gtk_event_controller_get_current_event (GTK_EVENT_CONTROLLER (self));
 	gdouble dhadj_value, dvadj_value;
+	gdouble start_x = 0, start_y = 0;
 	EvViewPrivate *priv = GET_PRIVATE (view);
 
 	dhadj_value = gtk_adjustment_get_page_size (priv->hadjustment) *
@@ -5756,13 +6204,81 @@ middle_clicked_drag_update_cb (GtkGestureDrag	*self,
 
 	priv->drag_info.in_notify = FALSE;
 
-	gdouble x, y;
+	/* Gesture offsets are always available here, unlike device axes for some
+	 * Wayland touchpad/tablet events. They also keep the momentum sample in
+	 * the same coordinate space as the drag start. */
+	gtk_gesture_drag_get_start_point (self, &start_x, &start_y);
+	priv->drag_info.buffer[0].x = start_x + offset_x;
+	priv->drag_info.buffer[0].y = start_y + offset_y;
+}
 
-	gdk_event_get_axis (event, GDK_AXIS_X, &x);
-	gdk_event_get_axis (event, GDK_AXIS_Y, &y);
+static void
+drag_gesture_cancel_cb (GtkGesture       *gesture,
+		        GdkEventSequence *sequence,
+		        EvView          *view)
+{
+	(void) gesture;
+	(void) sequence;
 
-	priv->drag_info.buffer[0].x = x;
-	priv->drag_info.buffer[0].y = y;
+	ev_view_cancel_drag_interaction (view);
+	ev_view_restore_interaction_cursor (view);
+}
+
+static void
+hand_drag_begin_cb (GtkGestureDrag *gesture,
+		    gdouble         start_x,
+		    gdouble         start_y,
+		    EvView         *view)
+{
+	EvViewPrivate *priv = GET_PRIVATE (view);
+	GdkEvent *event;
+	GdkDevice *device;
+
+	event = gtk_event_controller_get_current_event (GTK_EVENT_CONTROLLER (gesture));
+	device = event ? gdk_event_get_device (event) : NULL;
+
+	if (priv->interaction_mode != EV_VIEW_INTERACTION_MODE_HAND ||
+	    priv->adding_annot_info.adding_annot ||
+	    (device && gdk_device_get_source (device) == GDK_SOURCE_TOUCHSCREEN)) {
+		gtk_gesture_set_state (GTK_GESTURE (gesture),
+		                       GTK_EVENT_SEQUENCE_DENIED);
+		return;
+	}
+
+	gtk_gesture_set_state (GTK_GESTURE (gesture),
+	                       GTK_EVENT_SEQUENCE_CLAIMED);
+	gtk_widget_grab_focus (GTK_WIDGET (view));
+	priv->pressed_button = -1;
+	middle_clicked_drag_begin_cb (gesture, start_x, start_y, view);
+}
+
+static void
+hand_drag_update_cb (GtkGestureDrag *gesture,
+		     gdouble         offset_x,
+		     gdouble         offset_y,
+		     EvView         *view)
+{
+	EvViewPrivate *priv = GET_PRIVATE (view);
+
+	if (priv->interaction_mode == EV_VIEW_INTERACTION_MODE_HAND &&
+	    priv->drag_info.in_drag)
+		middle_clicked_drag_update_cb (gesture, offset_x, offset_y, view);
+}
+
+static void
+hand_drag_end_cb (GtkGestureDrag *gesture,
+		  gdouble         offset_x,
+		  gdouble         offset_y,
+		  EvView         *view)
+{
+	EvViewPrivate *priv = GET_PRIVATE (view);
+
+	if (!priv->drag_info.in_drag)
+		return;
+
+	middle_clicked_drag_end_cb (gesture, offset_x, offset_y, view);
+	if (priv->interaction_mode == EV_VIEW_INTERACTION_MODE_HAND)
+		ev_view_set_cursor (view, EV_VIEW_CURSOR_GRAB);
 }
 
 static void
@@ -5783,7 +6299,10 @@ ev_view_remove_all_form_fields (EvView *view)
 static void
 ev_view_remove_all (EvView *view)
 {
-	GtkWidget *child = gtk_widget_get_first_child (GTK_WIDGET (view));
+	GtkWidget *child;
+
+	ev_view_close_free_text_editor (view, TRUE);
+	child = gtk_widget_get_first_child (GTK_WIDGET (view));
 
 	while (child != NULL) {
 		GtkWidget *next = gtk_widget_get_next_sibling (child);
@@ -5943,12 +6462,28 @@ ev_view_motion_notify_event (GtkEventControllerMotion	*self,
 								    &end.x, &end.y);
 
 			switch (priv->adding_annot_info.type) {
-			case EV_ANNOTATION_TYPE_TEXT:
-				rect.x1 = end.x;
+				case EV_ANNOTATION_TYPE_TEXT:
+					rect.x1 = end.x;
 				rect.y1 = end.y;
 				rect.x2 = rect.x1 + current_area.x2 - current_area.x1;
-				rect.y2 = rect.y1 + current_area.y2 - current_area.y1;
-				break;
+					rect.y2 = rect.y1 + current_area.y2 - current_area.y1;
+					break;
+				case EV_ANNOTATION_TYPE_FREE_TEXT:
+					if (fabs (end.x - start.x) >= FREE_TEXT_MIN_WIDTH) {
+						rect.x1 = MIN (start.x, end.x);
+						rect.x2 = MAX (start.x, end.x);
+					} else {
+						rect.x1 = start.x;
+						rect.x2 = start.x + FREE_TEXT_DEFAULT_WIDTH;
+					}
+					if (fabs (end.y - start.y) >= FREE_TEXT_MIN_HEIGHT) {
+						rect.y1 = MIN (start.y, end.y);
+						rect.y2 = MAX (start.y, end.y);
+					} else {
+						rect.y1 = start.y;
+						rect.y2 = start.y + FREE_TEXT_DEFAULT_HEIGHT;
+					}
+					break;
 			case EV_ANNOTATION_TYPE_TEXT_MARKUP:
 				rect.x1 = start.x;
 				rect.y1 = start.y;
@@ -6035,6 +6570,8 @@ ev_view_motion_notify_event (GtkEventControllerMotion	*self,
 
 			/* FIXME: reload only annotation area */
 			ev_view_reload_page (view, annot_page, NULL);
+		} else if (priv->interaction_mode != EV_VIEW_INTERACTION_MODE_TEXT) {
+			ev_view_handle_cursor_over_xy (view, x, y, TRUE);
 		} else if (ev_document_has_synctex (priv->document) && (state & GDK_CONTROL_MASK)) {
 			/* Ignore spurious motion event triggered by slightly moving mouse
 			 * while clicking for launching synctex. Issue #951 */
@@ -6107,8 +6644,35 @@ ev_view_get_selected_text (EvView *view)
 gboolean
 ev_view_add_text_markup_annotation_for_selected_text (EvView  *view)
 {
+	return ev_view_add_text_markup_annotation_for_selected_text_of_type (view,
+								      EV_ANNOTATION_TEXT_MARKUP_HIGHLIGHT);
+}
+
+/**
+ * ev_view_add_text_markup_annotation_for_selected_text_of_type:
+ * @view: #EvView instance
+ * @markup_type: the text markup annotation type to add
+ *
+ * Adds a Text Markup annotation of @markup_type to the currently selected
+ * text on the document.
+ *
+ * When the selected text spans more than one page, it will add a
+ * corresponding annotation for each page that contains selected text.
+ *
+ * Returns: %TRUE if annotations were added successfully, %FALSE otherwise.
+ */
+gboolean
+ev_view_add_text_markup_annotation_for_selected_text_of_type (EvView                     *view,
+							      EvAnnotationTextMarkupType markup_type)
+{
 	GList *l;
-	EvViewPrivate *priv = GET_PRIVATE (view);
+	EvViewPrivate *priv;
+
+	g_return_val_if_fail (EV_IS_VIEW (view), FALSE);
+	g_return_val_if_fail (markup_type >= EV_ANNOTATION_TEXT_MARKUP_HIGHLIGHT &&
+			      markup_type <= EV_ANNOTATION_TEXT_MARKUP_SQUIGGLY, FALSE);
+
+	priv = GET_PRIVATE (view);
 
 	if (priv->adding_annot_info.annot || priv->adding_annot_info.adding_annot ||
 	    !ev_view_has_selection (view))
@@ -6119,6 +6683,7 @@ ev_view_add_text_markup_annotation_for_selected_text (EvView  *view)
 
 		priv->adding_annot_info.adding_annot = TRUE;
 		priv->adding_annot_info.type = EV_ANNOTATION_TYPE_TEXT_MARKUP;
+		priv->adding_annot_info.text_markup_type = markup_type;
 
 		ev_view_create_annotation_from_selection (view, selection);
 
@@ -6132,6 +6697,61 @@ ev_view_add_text_markup_annotation_for_selected_text (EvView  *view)
 	priv->adding_annot_info.annot = NULL;
 
 	return TRUE;
+}
+
+/**
+ * ev_view_set_text_markup_annotation_color:
+ * @view: an #EvView
+ * @markup_type: the text-markup annotation type
+ * @color: the color to use for newly created annotations of @markup_type
+ *
+ * Sets the default color for new text-markup annotations of one type. Existing
+ * annotations keep the color stored in the document.
+ */
+void
+ev_view_set_text_markup_annotation_color (EvView                     *view,
+					  EvAnnotationTextMarkupType markup_type,
+					  const GdkRGBA              *color)
+{
+	EvViewPrivate *priv;
+
+	g_return_if_fail (EV_IS_VIEW (view));
+	g_return_if_fail (markup_type >= EV_ANNOTATION_TEXT_MARKUP_HIGHLIGHT &&
+	                  markup_type <= EV_ANNOTATION_TEXT_MARKUP_SQUIGGLY);
+	g_return_if_fail (color != NULL);
+
+	priv = GET_PRIVATE (view);
+	priv->text_markup_annotation_colors[markup_type] = *color;
+}
+
+/**
+ * ev_view_set_free_text_annotation_style:
+ * @view: an #EvView
+ * @color: text color for newly created inline text
+ * @font_family: font family for newly created inline text
+ * @font_size: font size in points for newly created inline text
+ *
+ * Sets the defaults for subsequently created Free Text annotations. Existing
+ * annotations retain the style embedded in their document.
+ */
+void
+ev_view_set_free_text_annotation_style (EvView         *view,
+					 const GdkRGBA *color,
+					 const gchar   *font_family,
+					 gdouble        font_size)
+{
+	EvViewPrivate *priv;
+
+	g_return_if_fail (EV_IS_VIEW (view));
+	g_return_if_fail (color != NULL);
+	g_return_if_fail (font_family != NULL && font_family[0] != '\0');
+	g_return_if_fail (font_size >= 1. && font_size <= 512.);
+
+	priv = GET_PRIVATE (view);
+	priv->free_text_annotation_color = *color;
+	g_free (priv->free_text_annotation_font_family);
+	priv->free_text_annotation_font_family = g_strdup (font_family);
+	priv->free_text_annotation_font_size = font_size;
 }
 
 void
@@ -6232,23 +6852,30 @@ ev_view_button_release_event(GtkGestureClick		*self,
 			return;
 		g_assert (priv->adding_annot_info.annot);
 
-		if (EV_IS_ANNOTATION_MARKUP (priv->adding_annot_info.annot)) {
+		if (EV_IS_ANNOTATION_MARKUP (priv->adding_annot_info.annot) &&
+		    !EV_IS_ANNOTATION_FREE_TEXT (priv->adding_annot_info.annot)) {
 			EvRectangle area;
 			EvRectangle popup_rect;
 
 			ev_annotation_get_area (priv->adding_annot_info.annot, &area);
 
 			if (area.x1 == 0 && area.y1 == 0 && area.x2 == 0 && area.y2 == 0) {
+				guint annot_page;
+
 				/* Do not create empty annots */
 				annot_added = FALSE;
+				annot_page = ev_annotation_get_page_index (priv->adding_annot_info.annot);
 
 				ev_document_doc_mutex_lock ();
 				ev_document_annotations_remove_annotation (EV_DOCUMENT_ANNOTATIONS (priv->document),
 									   priv->adding_annot_info.annot);
 				ev_document_doc_mutex_unlock ();
+				/* The backend owns the creation reference and may destroy the
+				 * annotation while removing it from the mapping list. */
+				priv->adding_annot_info.annot = NULL;
 
 				ev_page_cache_mark_dirty (priv->page_cache,
-							  ev_annotation_get_page_index (priv->adding_annot_info.annot),
+							  annot_page,
 							  EV_PAGE_DATA_INCLUDE_ANNOTS);
 			} else {
 				popup_rect.x1 = area.x2;
@@ -6267,7 +6894,8 @@ ev_view_button_release_event(GtkGestureClick		*self,
 			}
 		}
 
-		if (priv->adding_annot_info.type == EV_ANNOTATION_TYPE_TEXT)
+		if (priv->adding_annot_info.type == EV_ANNOTATION_TYPE_TEXT ||
+		    priv->adding_annot_info.type == EV_ANNOTATION_TYPE_FREE_TEXT)
 			ev_view_annotation_create_show_popup_window (view, priv->adding_annot_info.annot);
 
 		priv->adding_annot_info.stop.x = x + priv->scroll_x;
@@ -7443,6 +8071,7 @@ ev_view_finalize (GObject *object)
 
 	g_clear_object (&priv->image_dnd_info.image);
 	g_clear_pointer (&priv->annot_window_map, g_hash_table_destroy);
+	g_clear_pointer (&priv->free_text_annotation_font_family, g_free);
 
 	G_OBJECT_CLASS (ev_view_parent_class)->finalize (object);
 }
@@ -7452,6 +8081,12 @@ ev_view_dispose (GObject *object)
 {
 	EvView *view = EV_VIEW (object);
 	EvViewPrivate *priv = GET_PRIVATE (view);
+
+	/* Annotation editors synchronize their text while being destroyed.  Keep
+	 * the document, model, and caches alive until that final save has run so a
+	 * view teardown cannot discard the last focused edit. */
+	ev_view_close_free_text_editor (view, TRUE);
+	ev_view_window_children_free (view);
 
 	if (priv->model) {
 		g_signal_handlers_disconnect_by_data (priv->model, view);
@@ -7463,8 +8098,6 @@ ev_view_dispose (GObject *object)
 	g_clear_object (&priv->page_cache);
 
 	ev_view_find_cancel (view);
-
-	ev_view_window_children_free (view);
 
 	g_clear_handle_id (&priv->update_cursor_idle_id, g_source_remove);
 	g_clear_handle_id (&priv->selection_scroll_id, g_source_remove);
@@ -7892,6 +8525,7 @@ ev_view_class_init (EvViewClass *class)
 
 	gtk_widget_class_bind_template_child_private (widget_class, EvView, zoom_gesture);
 	gtk_widget_class_bind_template_child_private (widget_class, EvView, pan_gesture);
+	gtk_widget_class_bind_template_child_private (widget_class, EvView, hand_drag_gesture);
 
 	gtk_widget_class_bind_template_callback (widget_class, ev_view_button_press_event);
 	gtk_widget_class_bind_template_callback (widget_class, ev_view_button_release_event);
@@ -7906,6 +8540,10 @@ ev_view_class_init (EvViewClass *class)
 	gtk_widget_class_bind_template_callback (widget_class, middle_clicked_drag_begin_cb);
 	gtk_widget_class_bind_template_callback (widget_class, middle_clicked_drag_end_cb);
 	gtk_widget_class_bind_template_callback (widget_class, middle_clicked_drag_update_cb);
+	gtk_widget_class_bind_template_callback (widget_class, drag_gesture_cancel_cb);
+	gtk_widget_class_bind_template_callback (widget_class, hand_drag_begin_cb);
+	gtk_widget_class_bind_template_callback (widget_class, hand_drag_end_cb);
+	gtk_widget_class_bind_template_callback (widget_class, hand_drag_update_cb);
 	gtk_widget_class_bind_template_callback (widget_class, ev_view_scroll_event);
 	gtk_widget_class_bind_template_callback (widget_class, drag_prepare_cb);
 	gtk_widget_class_bind_template_callback (widget_class, pan_gesture_pan_cb);
@@ -8017,7 +8655,15 @@ ev_view_class_init (EvViewClass *class)
 		         NULL, NULL,
 		         g_cclosure_marshal_VOID__OBJECT,
 		         G_TYPE_NONE, 1,
-			 EV_TYPE_ANNOTATION);
+				 EV_TYPE_ANNOTATION);
+	signals[SIGNAL_ANNOT_ACTIVATED] = g_signal_new ("annot-activated",
+			         G_TYPE_FROM_CLASS (object_class),
+			         G_SIGNAL_RUN_LAST | G_SIGNAL_ACTION,
+			         G_STRUCT_OFFSET (EvViewClass, annot_activated),
+			         NULL, NULL,
+			         g_cclosure_marshal_VOID__OBJECT,
+			         G_TYPE_NONE, 1,
+			         EV_TYPE_ANNOTATION);
 	signals[SIGNAL_ANNOT_CANCEL_ADD] = g_signal_new ("annot-cancel-add",
                          G_TYPE_FROM_CLASS (object_class),
                          G_SIGNAL_RUN_LAST | G_SIGNAL_ACTION,
@@ -8153,6 +8799,7 @@ ev_view_init (EvView *view)
 	priv->current_page = -1;
 	priv->pressed_button = -1;
 	priv->cursor = EV_VIEW_CURSOR_NORMAL;
+	priv->interaction_mode = EV_VIEW_INTERACTION_MODE_TEXT;
 	priv->drag_info.in_drag = FALSE;
 	priv->scroll_info.autoscrolling = FALSE;
 	priv->selection_info.selections = NULL;
@@ -8172,6 +8819,11 @@ ev_view_init (EvView *view)
 	priv->cursor_page = 0;
 	priv->allow_links_change_zoom = TRUE;
 	priv->window_children = NULL;
+	for (guint i = 0; i < G_N_ELEMENTS (priv->text_markup_annotation_colors); i++)
+		priv->text_markup_annotation_colors[i] = EV_ANNOTATION_DEFAULT_COLOR;
+	priv->free_text_annotation_color = (GdkRGBA) { 0., 0., 0., 1. };
+	priv->free_text_annotation_font_family = g_strdup ("Sans");
+	priv->free_text_annotation_font_size = 12.;
 	priv->zoom_center_x = -1;
 	priv->zoom_center_y = -1;
 

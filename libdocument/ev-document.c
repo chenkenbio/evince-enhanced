@@ -27,7 +27,10 @@
 #include <sys/stat.h>
 #include <errno.h>
 
+#include <glib/gi18n-lib.h>
+
 #include "ev-document.h"
+#include "ev-file-helpers.h"
 #include "ev-document-misc.h"
 #include "synctex_parser.h"
 
@@ -409,6 +412,13 @@ ev_document_load_full (EvDocument           *document,
 	GError *err = NULL;
 	EvDocumentPrivate *priv = GET_PRIVATE (document);
 
+	g_return_val_if_fail (EV_IS_DOCUMENT (document), FALSE);
+	if (!ev_file_is_local_uri (uri)) {
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+		                     _("Only local documents are supported"));
+		return FALSE;
+	}
+
 	retval = klass->load (document, uri, &err);
 	if (!retval) {
 		if (err) {
@@ -539,8 +549,14 @@ ev_document_load_gfile (EvDocument         *document,
         g_return_val_if_fail (EV_IS_DOCUMENT (document), FALSE);
         g_return_val_if_fail (G_IS_FILE (file), FALSE);
         g_return_val_if_fail (cancellable == NULL || G_IS_CANCELLABLE (cancellable), FALSE);
-        g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
 	EvDocumentPrivate *priv = GET_PRIVATE (document);
+	g_autofree char *uri = g_file_get_uri (file);
+	if (!ev_file_is_local_uri (uri)) {
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+		                     _("Only local documents are supported"));
+		return FALSE;
+	}
 
         klass = EV_DOCUMENT_GET_CLASS (document);
         if (!klass->load_gfile) {
@@ -668,6 +684,13 @@ ev_document_save (EvDocument  *document,
 		  GError     **error)
 {
 	EvDocumentClass *klass = EV_DOCUMENT_GET_CLASS (document);
+
+	g_return_val_if_fail (EV_IS_DOCUMENT (document), FALSE);
+	if (!ev_file_is_local_uri (uri)) {
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+		                     _("Documents can only be saved locally"));
+		return FALSE;
+	}
 
 	return klass->save (document, uri, error);
 }

@@ -114,6 +114,7 @@ typedef struct {
 	GdkPoint         stop;
 	gboolean         adding_annot;
 	EvAnnotationType type;
+	EvAnnotationTextMarkupType text_markup_type;
 	EvAnnotation    *annot;
 } AddingAnnotInfo;
 
@@ -199,6 +200,7 @@ typedef struct _EvViewPrivate {
 
 	/* Common for button press handling */
 	int pressed_button;
+	EvViewInteractionMode interaction_mode;
 
 	/* Key bindings propagation */
 	gboolean key_binding_handled;
@@ -225,6 +227,12 @@ typedef struct _EvViewPrivate {
 	/* Annotations */
 	GList             *window_children;
 	AddingAnnotInfo    adding_annot_info;
+	GdkRGBA           text_markup_annotation_colors[EV_ANNOTATION_TEXT_MARKUP_SQUIGGLY + 1];
+	GdkRGBA           free_text_annotation_color;
+	gchar             *free_text_annotation_font_family;
+	gdouble            free_text_annotation_font_size;
+	GtkWidget         *free_text_editor;
+	guint              free_text_editor_commit_idle;
 	MovingAnnotInfo    moving_annot_info;
 	GHashTable        *annot_window_map;
 	gboolean           enable_spellchecking;
@@ -249,6 +257,7 @@ typedef struct _EvViewPrivate {
 	/* Gestures */
 	GtkGesture *pan_gesture;
 	GtkGesture *zoom_gesture;
+	GtkGesture *hand_drag_gesture;
 	gdouble prev_zoom_gesture_scale;
 	EvPanAction pan_action;
 
@@ -267,8 +276,8 @@ struct _EvViewClass {
 				       GtkScrollType   scroll,
 				       GtkOrientation  orientation);
         void     (*handle_link)       (EvView         *view,
-				       gint            old_page,
-				       EvLink         *link);
+				       EvLink         *link,
+				       EvLink         *backlink);
         void     (*external_link)     (EvView         *view,
 				       EvLinkAction   *action);
         void     (*popup_menu)        (EvView         *view,
@@ -276,9 +285,11 @@ struct _EvViewClass {
         void     (*selection_changed) (EvView         *view);
         void     (*sync_source)       (EvView         *view,
 				       EvSourceLink   *link);
-        void     (*annot_added)       (EvView         *view,
+	void     (*annot_added)       (EvView         *view,
 				       EvAnnotation   *annot);
-        void     (*annot_cancel_add)  (EvView         *view);
+	void     (*annot_activated)   (EvView         *view,
+				       EvAnnotation   *annot);
+	void     (*annot_cancel_add)  (EvView         *view);
         void     (*annot_changed)     (EvView         *view,
 				       EvAnnotation   *annot);
         void     (*annot_removed)     (EvView         *view,

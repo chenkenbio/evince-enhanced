@@ -43,6 +43,11 @@ GtkWidget    *ev_toolbar_new                (void);
 void          ev_toolbar_action_menu_toggle (EvToolbar *ev_toolbar);
 GtkWidget    *ev_toolbar_get_page_selector  (EvToolbar *ev_toolbar);
 AdwHeaderBar *ev_toolbar_get_header_bar     (EvToolbar *ev_toolbar);
+AdwWindowTitle *ev_toolbar_get_window_title (EvToolbar *ev_toolbar);
+void          ev_toolbar_set_compact        (EvToolbar *ev_toolbar,
+				             gboolean   compact);
+void          ev_toolbar_set_narrow         (EvToolbar *ev_toolbar,
+				             gboolean   narrow);
 void          ev_toolbar_set_mode           (EvToolbar     *ev_toolbar,
 					     EvToolbarMode  mode);
 EvToolbarMode ev_toolbar_get_mode           (EvToolbar     *ev_toolbar);

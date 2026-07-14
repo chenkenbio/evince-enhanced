@@ -42,7 +42,7 @@
             <child>
               <object class="GtkShortcutsShortcut">
                 <property name="visible">True</property>
-                <property name="title" translatable="yes" context="shortcut window">Close the current document window</property>
+                <property name="title" translatable="yes" context="shortcut window">Close the current tab</property>
                 <property name="action-name">win.close</property>
               </object>
             </child>
@@ -59,6 +59,41 @@
           <object class="GtkShortcutsGroup">
             <property name="visible">True</property>
             <property name="title" translatable="yes" context="shortcut window">Window</property>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="visible">True</property>
+                <property name="title" translatable="yes" context="shortcut window">Open a new tab</property>
+                <property name="action-name">win.new-tab</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="visible">True</property>
+                <property name="title" translatable="yes" context="shortcut window">Reopen the last closed tab</property>
+                <property name="action-name">app.reopen-closed-tab</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="visible">True</property>
+                <property name="title" translatable="yes" context="shortcut window">Show the next tab</property>
+                <property name="action-name">win.next-tab</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="visible">True</property>
+                <property name="title" translatable="yes" context="shortcut window">Show the previous tab</property>
+                <property name="action-name">win.previous-tab</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="visible">True</property>
+                <property name="title" translatable="yes" context="shortcut window">Close the current window</property>
+                <property name="action-name">win.close-window</property>
+              </object>
+            </child>
             <child>
               <object class="GtkShortcutsShortcut">
                 <property name="visible">True</property>
@@ -85,6 +120,40 @@
                 <property name="visible">True</property>
                 <property name="title" translatable="yes" context="shortcut window">Toggle caret navigation</property>
                 <property name="action-name">win.caret-navigation</property>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="GtkShortcutsGroup">
+            <property name="visible">True</property>
+            <property name="title" translatable="yes" context="shortcut window">Split view</property>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="visible">True</property>
+                <property name="title" translatable="yes" context="shortcut window">Split with the current tab on the right</property>
+                <property name="action-name">win.split-right</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="visible">True</property>
+                <property name="title" translatable="yes" context="shortcut window">Split with the current tab below</property>
+                <property name="action-name">win.split-down</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="visible">True</property>
+                <property name="title" translatable="yes" context="shortcut window">Focus the other pane</property>
+                <property name="action-name">win.focus-other-pane</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="visible">True</property>
+                <property name="title" translatable="yes" context="shortcut window">Close split view</property>
+                <property name="action-name">win.close-split</property>
               </object>
             </child>
           </object>
@@ -241,14 +310,14 @@
             <child>
               <object class="GtkShortcutsShortcut">
                 <property name="visible">True</property>
-                <property name="title" translatable="yes" context="shortcut window">Go to previous page visited</property>
+                <property name="title" translatable="yes" context="shortcut window">Go back to the previous view</property>
                 <property name="action-name">win.go-back-history</property>
               </object>
             </child>
             <child>
               <object class="GtkShortcutsShortcut">
                 <property name="visible">True</property>
-                <property name="title" translatable="yes" context="shortcut window">Go to next page visited</property>
+                <property name="title" translatable="yes" context="shortcut window">Go forward to the next view</property>
                 <property name="action-name">win.go-forward-history</property>
               </object>
             </child>
@@ -331,7 +400,7 @@
             <child>
               <object class="GtkShortcutsShortcut">
                 <property name="visible">True</property>
-                <property name="title" translatable="yes" context="shortcut window">Add a post-it like note</property>
+                <property name="title" translatable="yes" context="shortcut window">Add inline text on the page</property>
                 <property name="action-name">win.add-annotation</property>
               </object>
             </child>
@@ -340,6 +409,20 @@
                 <property name="visible">True</property>
                 <property name="title" translatable="yes" context="shortcut window">Highlight text</property>
                 <property name="action-name">win.highlight-annotation</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="visible">True</property>
+                <property name="title" translatable="yes" context="shortcut window">Underline text</property>
+                <property name="action-name">win.underline-annotation</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="visible">True</property>
+                <property name="title" translatable="yes" context="shortcut window">Strike through text</property>
+                <property name="action-name">win.strike-out-annotation</property>
               </object>
             </child>
           </object>

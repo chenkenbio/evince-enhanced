@@ -45,5 +45,5 @@ git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 [tiff]: http://libtiff.org/
 [xps]: https://wiki.gnome.org/Projects/libgxps
 [license]: COPYING
-[evince-logo]: data/icons/scalable/apps/org.gnome.Evince.svg
+[evince-logo]: data/icons/scalable/apps/io.github.chenkenbio.EvinceEnhanced.svg
 [flatpak]: https://flathub.org/api/badge?svg&locale=en

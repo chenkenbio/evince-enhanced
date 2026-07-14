@@ -119,11 +119,13 @@ EvMetadata *
 ev_metadata_new (GFile *file)
 {
 	EvMetadata *metadata;
+	g_autofree char *uri = NULL;
 
 	g_return_val_if_fail (G_IS_FILE (file), NULL);
 
 	metadata = EV_METADATA (g_object_new (EV_TYPE_METADATA, NULL));
-        if (!ev_file_is_temp (file)) {
+	uri = g_file_get_uri (file);
+	if (ev_file_is_local_uri (uri) && !ev_file_is_temp (file)) {
                 metadata->file = g_object_ref (file);
                 ev_metadata_load (metadata);
         }
@@ -298,8 +300,13 @@ gboolean
 ev_is_metadata_supported_for_file (GFile *file)
 {
 	GFileAttributeInfoList *namespaces;
+	g_autofree char *uri = NULL;
 	gint i;
 	gboolean retval = FALSE;
+
+	uri = g_file_get_uri (file);
+	if (!ev_file_is_local_uri (uri))
+		return FALSE;
 
 	namespaces = g_file_query_writable_namespaces (file, NULL, NULL);
 	if (!namespaces)

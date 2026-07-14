@@ -26,6 +26,7 @@
     </child>
     <child>
       <object class="GtkEventControllerScroll">
+        <property name="flags">both-axes</property>
         <signal name="scroll" handler="ev_view_scroll_event" />
       </object>
     </child>
@@ -46,9 +47,19 @@
       <object class="GtkGestureDrag">
         <!-- GTK_BUTTON_MIDDLE -->
         <property name="button">2</property>
+        <signal name="cancel" handler="drag_gesture_cancel_cb" />
         <signal name="drag-begin" handler="middle_clicked_drag_begin_cb" />
         <signal name="drag-end" handler="middle_clicked_drag_end_cb" />
         <signal name="drag-update" handler="middle_clicked_drag_update_cb" />
+      </object>
+    </child>
+    <child>
+      <object class="GtkGestureDrag" id="hand_drag_gesture">
+        <property name="button">1</property>
+        <signal name="cancel" handler="drag_gesture_cancel_cb" />
+        <signal name="drag-begin" handler="hand_drag_begin_cb" />
+        <signal name="drag-end" handler="hand_drag_end_cb" />
+        <signal name="drag-update" handler="hand_drag_update_cb" />
       </object>
     </child>
     <child>

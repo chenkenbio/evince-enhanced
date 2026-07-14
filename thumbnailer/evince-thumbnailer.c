@@ -87,92 +87,28 @@ time_monitor_stop (void)
         finished = TRUE;
 }
 
-static void
-delete_temp_file (gpointer data, GObject *object)
-{
-	GFile *file = G_FILE (data);
-
-	ev_tmp_file_unlink (file);
-	g_object_unref (file);
-}
-
-static char *
-get_target_uri (GFile *file)
-{
-	GFileInfo *info;
-	char *target;
-
-	info = g_file_query_info (file, G_FILE_ATTRIBUTE_STANDARD_TARGET_URI, G_FILE_QUERY_INFO_NONE, NULL, NULL);
-	if (info == NULL)
-		return NULL;
-	target = g_strdup (g_file_info_get_attribute_string (info, G_FILE_ATTRIBUTE_STANDARD_TARGET_URI));
-	g_object_unref (info);
-
-	return target;
-}
-
-static char *
-get_local_path (GFile *file)
-{
-	if (g_file_has_uri_scheme (file, "trash") != FALSE ||
-	    g_file_has_uri_scheme (file, "recent") != FALSE) {
-		return get_target_uri (file);
-	}
-	return g_file_get_path (file);
-}
-
 static EvDocument *
 evince_thumbnailer_get_document (GFile *file)
 {
 	EvDocument *document = NULL;
 	gchar      *uri, *path;
-	GFile      *tmp_file = NULL;
 	GError     *error = NULL;
 
-	path = get_local_path (file);
-
-	if (!path) {
-		gchar *base_name, *template;
-
-		base_name = g_file_get_basename (file);
-		template = g_strdup_printf ("document.XXXXXX-%s", base_name);
-		g_free (base_name);
-
-		tmp_file = ev_mkstemp_file (template, &error);
-		g_free (template);
-		if (!tmp_file) {
-			g_printerr ("Error loading remote document: %s\n", error->message);
-			g_error_free (error);
-
-			return NULL;
-		}
-
-		g_file_copy (file, tmp_file, G_FILE_COPY_OVERWRITE,
-			     NULL, NULL, NULL, &error);
-		if (error) {
-			g_printerr ("Error loading remote document: %s\n", error->message);
-			g_error_free (error);
-			g_object_unref (tmp_file);
-
-			return NULL;
-		}
-		uri = g_file_get_uri (tmp_file);
-	} else {
-		uri = g_filename_to_uri (path, NULL, NULL);
-		g_free (path);
+	uri = g_file_get_uri (file);
+	if (!ev_file_is_local_uri (uri)) {
+		g_printerr ("Remote documents cannot be thumbnailed.\n");
+		g_free (uri);
+		return NULL;
 	}
+	g_free (uri);
+
+	path = g_file_get_path (file);
+	if (!path)
+		return NULL;
+	uri = g_filename_to_uri (path, NULL, NULL);
+	g_free (path);
 
 	document = ev_document_factory_get_document_full (uri, EV_DOCUMENT_LOAD_FLAG_NO_CACHE, &error);
-	if (tmp_file) {
-		if (document) {
-			g_object_weak_ref (G_OBJECT (document),
-					   delete_temp_file,
-					   tmp_file);
-		} else {
-			ev_tmp_file_unlink (tmp_file);
-			g_object_unref (tmp_file);
-		}
-	}
 	g_free (uri);
 	if (error) {
 		if (error->domain == EV_DOCUMENT_ERROR &&
@@ -237,6 +173,7 @@ main (int argc, char *argv[])
 	const char     *output;
 	GFile          *file;
 	GError         *error = NULL;
+	g_autofree char *input_scheme = NULL;
 
 	setlocale (LC_ALL, "");
 
@@ -270,6 +207,11 @@ main (int argc, char *argv[])
 
 	input = file_arguments[0];
 	output = file_arguments[1];
+	input_scheme = g_uri_parse_scheme (input);
+	if (input_scheme && !ev_file_is_local_uri (input)) {
+		g_printerr ("Remote documents cannot be thumbnailed.\n");
+		return -2;
+	}
 
         if (!ev_init ())
                 return -1;

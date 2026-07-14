@@ -10,13 +10,12 @@ project(
 
 ev_name = meson.project_name().to_lower()
 
-if get_option('profile') == 'devel'
-  application_id = 'org.gnome.Evince.Devel'
-else
-  application_id = 'org.gnome.Evince'
-endif
+# Evince Enhanced fork: a distinct reverse-DNS identity so this build never
+# collides with a distribution's GNOME Evince. The new namespace is unique, so
+# the devel profile no longer needs a separate ".Devel" application id.
+application_id = 'io.github.chenkenbio.EvinceEnhanced'
 
-ev_namespace = 'org.gnome.Evince'
+ev_namespace = 'io.github.chenkenbio.EvinceEnhanced'
 
 ev_version = meson.project_version()
 version_array = ev_version.split('.')
@@ -53,9 +52,9 @@ ev_document_version = '@0@.@1@.@2@'.format(ev_document_current, ev_document_revi
 ev_document_current_minus_age = ev_document_current - ev_document_age
 
 # Libtool version of the view library
-ev_view_current = 5
+ev_view_current = 6
 ev_view_revision = 0
-ev_view_age = 0
+ev_view_age = 1
 ev_view_version = '@0@.@1@.@2@'.format(ev_view_current, ev_view_revision, ev_view_age)
 ev_view_current_minus_age = ev_view_current - ev_view_age
 
@@ -137,8 +136,8 @@ po_dir = join_paths(source_root, 'po')
 top_inc = include_directories('.')
 
 glib_req_version = '>= 2.75.0'
-gtk_req_version = '>= 4.6.0'
-libaw_req_version = '>= 1.2.0'
+gtk_req_version = '>= 4.8.0'
+libaw_req_version = '>= 1.5.0'
 libxml_req_version = '>= 2.5.0'
 exempi_req_version = '>= 2.0'
 
@@ -183,10 +182,10 @@ if ev_platform == 'gnome'
     config_h.set_quoted('APPLICATION_DBUS_INTERFACE', '@0@.Application'.format(ev_namespace))
     config_h.set_quoted('EVINCE_DAEMON_SERVICE', '@0@.Daemon'.format(application_id))
     config_h.set_quoted('EVINCE_DAEMON_OBJECT_PATH', '/@0@/Daemon'.format(application_id.replace('.', '/')))
-    config_h.set_quoted('EVINCE_DAEMON_INTERFACE', '@0@.Daemon'.format(application_id))
+    config_h.set_quoted('EVINCE_DAEMON_INTERFACE', '@0@.Daemon'.format(ev_namespace))
 
     # ev-daemon
-    config_h.set_quoted('EV_DBUS_DAEMON_NAME', '@0@.Daemon'.format(ev_namespace))
+    config_h.set_quoted('EV_DBUS_DAEMON_NAME', '@0@.Daemon'.format(application_id))
     config_h.set_quoted('EV_DBUS_DAEMON_INTERFACE_NAME', '@0@.Daemon'.format(ev_namespace))
     config_h.set_quoted('EV_DBUS_DAEMON_OBJECT_PATH', '/@0@/Daemon'.format(application_id.replace('.', '/')))
     config_h.set_quoted('EV_DBUS_WINDOW_INTERFACE_NAME', '@0@.Window'.format(ev_namespace))
@@ -391,7 +390,7 @@ elif get_option('dvi').auto()
 endif
 
 # *** PDF ***
-poppler_req_version = '>= 22.05.0'
+poppler_req_version = '>= 25.02.0'
 poppler_glib_dep = dependency('poppler-glib', version: poppler_req_version, required: get_option('pdf'))
 
 enable_pdf = poppler_glib_dep.found()
@@ -504,6 +503,8 @@ configure_file(
   configuration: config_h,
 )
 
+subdir('tests')
+
 gnome.post_install(
   glib_compile_schemas: true,
   gtk_update_icon_cache: true,
@@ -518,7 +519,7 @@ if is_stable
     find_program('check-news.sh').full_path(),
     '@0@'.format(meson.project_version()),
     'NEWS',
-    join_paths('data', 'org.gnome.Evince.metainfo.xml.in')
+    join_paths('data', 'io.github.chenkenbio.EvinceEnhanced.metainfo.xml.in')
   )
 else
   meson.add_dist_script(

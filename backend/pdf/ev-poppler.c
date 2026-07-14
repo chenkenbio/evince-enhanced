@@ -2572,7 +2572,7 @@ poppler_annot_color_to_gdk_rgba (PopplerAnnot *poppler_annot,
 		color->blue = CLAMP ((double) poppler_color->blue / 65535.0,   0.0, 1.0),
 		color->alpha = 1.0;
 
-		g_free (poppler_color);
+		poppler_color_free (poppler_color);
 	} else { /* default color */
 		*color = EV_ANNOTATION_DEFAULT_COLOR;
 	}
@@ -2646,6 +2646,7 @@ poppler_annot_can_have_popup_window (PopplerAnnot *poppler_annot)
 {
 	switch (poppler_annot_get_annot_type (poppler_annot)) {
 	case POPPLER_ANNOT_TEXT:
+	case POPPLER_ANNOT_FREE_TEXT:
 	case POPPLER_ANNOT_LINE:
 	case POPPLER_ANNOT_SQUARE:
 	case POPPLER_ANNOT_CIRCLE:
@@ -2686,6 +2687,26 @@ ev_annot_from_poppler_annot (PopplerAnnot *poppler_annot,
 			ev_annotation_text_set_is_open (ev_annot_text,
 							poppler_annot_text_get_is_open (poppler_text));
 			ev_annotation_text_set_icon (ev_annot_text, get_annot_text_icon (poppler_text));
+		}
+			break;
+	case POPPLER_ANNOT_FREE_TEXT: {
+			PopplerAnnotFreeText *poppler_free_text;
+			EvAnnotationFreeText *ev_free_text;
+			PopplerFontDescription *font_desc;
+
+			poppler_free_text = POPPLER_ANNOT_FREE_TEXT (poppler_annot);
+			ev_annot = ev_annotation_free_text_new (page);
+			ev_free_text = EV_ANNOTATION_FREE_TEXT (ev_annot);
+			font_desc = poppler_annot_free_text_get_font_desc (poppler_free_text);
+			if (font_desc) {
+				if (font_desc->font_name && font_desc->font_name[0] != '\0')
+					ev_annotation_free_text_set_font_family (ev_free_text,
+					                                         font_desc->font_name);
+				if (font_desc->size_pt >= 1.)
+					ev_annotation_free_text_set_font_size (ev_free_text,
+					                                       font_desc->size_pt);
+				poppler_font_description_free (font_desc);
+			}
 		}
 			break;
 	        case POPPLER_ANNOT_FILE_ATTACHMENT: {
@@ -2749,7 +2770,6 @@ ev_annot_from_poppler_annot (PopplerAnnot *poppler_annot,
 			/* Fall through */
 		case POPPLER_ANNOT_3D:
 		case POPPLER_ANNOT_CARET:
-		case POPPLER_ANNOT_FREE_TEXT:
 		case POPPLER_ANNOT_LINE:
 		case POPPLER_ANNOT_SOUND:
 		case POPPLER_ANNOT_SQUARE:
@@ -2818,6 +2838,20 @@ ev_annot_from_poppler_annot (PopplerAnnot *poppler_annot,
 		g_free (modified);
 
 		poppler_annot_color_to_gdk_rgba (poppler_annot, &color);
+		if (EV_IS_ANNOTATION_FREE_TEXT (ev_annot)) {
+			PopplerColor *font_color;
+
+			font_color = poppler_annot_free_text_get_font_color (
+				POPPLER_ANNOT_FREE_TEXT (poppler_annot));
+			if (font_color) {
+				color.red = CLAMP ((double) font_color->red / 65535.0, 0.0, 1.0);
+				color.green = CLAMP ((double) font_color->green / 65535.0, 0.0, 1.0);
+				color.blue = CLAMP ((double) font_color->blue / 65535.0, 0.0, 1.0);
+				color.alpha = 1.0;
+				poppler_color_free (font_color);
+			} else
+				color = (GdkRGBA) { 0., 0., 0., 1. };
+		}
 		ev_annotation_set_rgba (ev_annot, &color);
 
 		if (poppler_annot_can_have_popup_window (poppler_annot)) {
@@ -3130,13 +3164,18 @@ pdf_document_annotations_add_annotation (EvDocumentAnnotations *document_annotat
 						     get_poppler_annot_text_icon (icon));
 			}
 			break;
+	case EV_ANNOTATION_TYPE_FREE_TEXT: {
+			poppler_annot = poppler_annot_free_text_new (pdf_document->document,
+			                                                   &poppler_rect);
+		}
+			break;
 		case EV_ANNOTATION_TYPE_TEXT_MARKUP: {
 			GArray *quads;
 			PopplerRectangle bbox;
 
 			quads = get_quads_for_area (poppler_page, &rect, &bbox);
 
-			if (bbox.x1 != 0 && bbox.y1 != 0 && bbox.x2 != 0 && bbox.y2 != 0) {
+			if (bbox.x2 > bbox.x1 && bbox.y2 > bbox.y1) {
 				poppler_rect.x1 = rect.x1 = bbox.x1;
 				poppler_rect.x2 = rect.x2 = bbox.x2;
 				rect.y1 = height - bbox.y2;
@@ -3151,6 +3190,15 @@ pdf_document_annotations_add_annotation (EvDocumentAnnotations *document_annotat
 				case EV_ANNOTATION_TEXT_MARKUP_HIGHLIGHT:
 					poppler_annot = poppler_annot_text_markup_new_highlight (pdf_document->document, &poppler_rect, quads);
 					break;
+				case EV_ANNOTATION_TEXT_MARKUP_STRIKE_OUT:
+					poppler_annot = poppler_annot_text_markup_new_strikeout (pdf_document->document, &poppler_rect, quads);
+					break;
+				case EV_ANNOTATION_TEXT_MARKUP_UNDERLINE:
+					poppler_annot = poppler_annot_text_markup_new_underline (pdf_document->document, &poppler_rect, quads);
+					break;
+				case EV_ANNOTATION_TEXT_MARKUP_SQUIGGLY:
+					poppler_annot = poppler_annot_text_markup_new_squiggly (pdf_document->document, &poppler_rect, quads);
+					break;
 				default:
 					g_assert_not_reached ();
 			}
@@ -3161,11 +3209,36 @@ pdf_document_annotations_add_annotation (EvDocumentAnnotations *document_annotat
 			g_assert_not_reached ();
 	}
 
+	if (ev_annotation_get_contents (annot))
+		poppler_annot_set_contents (poppler_annot,
+		                            ev_annotation_get_contents (annot));
+
 	ev_annotation_get_rgba (annot, &color);
 	poppler_color.red = CLAMP ((guint) (color.red * 65535), 0, 65535);
 	poppler_color.green = CLAMP ((guint) (color.green * 65535), 0, 65535);
 	poppler_color.blue = CLAMP ((guint) (color.blue * 65535), 0, 65535);
-	poppler_annot_set_color (poppler_annot, &poppler_color);
+	if (EV_IS_ANNOTATION_FREE_TEXT (annot)) {
+		EvAnnotationFreeText *free_text = EV_ANNOTATION_FREE_TEXT (annot);
+		PopplerFontDescription *font_desc;
+
+		/* FreeText /C is the annotation box color, not its text color. Keep
+		 * newly-created inline text visually borderless and transparent. */
+		poppler_annot_set_color (poppler_annot, NULL);
+		poppler_annot_set_border_width (poppler_annot, 0.);
+		poppler_annot_set_flags (poppler_annot, POPPLER_ANNOT_FLAG_PRINT);
+		poppler_annot_free_text_set_font_color (
+			POPPLER_ANNOT_FREE_TEXT (poppler_annot), &poppler_color);
+		/* Set the default appearance after contents so Poppler can select
+		 * fallback fonts for every character in the final string. */
+		font_desc = poppler_font_description_new (
+			ev_annotation_free_text_get_font_family (free_text));
+		font_desc->size_pt = ev_annotation_free_text_get_font_size (free_text);
+		poppler_annot_free_text_set_font_desc (
+			POPPLER_ANNOT_FREE_TEXT (poppler_annot), font_desc);
+		poppler_font_description_free (font_desc);
+	} else {
+		poppler_annot_set_color (poppler_annot, &poppler_color);
+	}
 
 	if (EV_IS_ANNOTATION_MARKUP (annot)) {
 		EvAnnotationMarkup *markup = EV_ANNOTATION_MARKUP (annot);
@@ -3223,7 +3296,7 @@ pdf_document_annotations_add_annotation (EvDocumentAnnotations *document_annotat
 		mapping_list = ev_mapping_list_new (page->index, list, (GDestroyNotify)g_object_unref);
 		g_hash_table_insert (pdf_document->annots,
 				     GINT_TO_POINTER (page->index),
-				     ev_mapping_list_ref (mapping_list));
+				     mapping_list);
 	}
 
 	pdf_document->annots_modified = TRUE;
@@ -3246,7 +3319,7 @@ copy_poppler_annot (PopplerAnnot* src_annot,
 
 	color = poppler_annot_get_color (src_annot);
 	poppler_annot_set_color (dst_annot, color);
-	g_free (color);
+	poppler_color_free (color);
 
 	if (POPPLER_IS_ANNOT_MARKUP (src_annot) && POPPLER_IS_ANNOT_MARKUP (dst_annot)) {
 		PopplerAnnotMarkup *src_markup = POPPLER_ANNOT_MARKUP (src_annot);
@@ -3282,9 +3355,25 @@ pdf_document_annotations_save_annotation (EvDocumentAnnotations *document_annota
 	if (!poppler_annot)
 		return;
 
-	if (mask & EV_ANNOTATIONS_SAVE_CONTENTS)
+	if (mask & EV_ANNOTATIONS_SAVE_CONTENTS) {
 		poppler_annot_set_contents (poppler_annot,
 					    ev_annotation_get_contents (annot));
+		if (EV_IS_ANNOTATION_FREE_TEXT (annot)) {
+			EvAnnotationFreeText *free_text = EV_ANNOTATION_FREE_TEXT (annot);
+			PopplerFontDescription *font_desc;
+
+			font_desc = poppler_annot_free_text_get_font_desc (
+				POPPLER_ANNOT_FREE_TEXT (poppler_annot));
+			if (!font_desc) {
+				font_desc = poppler_font_description_new (
+					ev_annotation_free_text_get_font_family (free_text));
+				font_desc->size_pt = ev_annotation_free_text_get_font_size (free_text);
+			}
+			poppler_annot_free_text_set_font_desc (
+				POPPLER_ANNOT_FREE_TEXT (poppler_annot), font_desc);
+			poppler_font_description_free (font_desc);
+		}
+	}
 
 	if (mask & EV_ANNOTATIONS_SAVE_COLOR) {
 		PopplerColor color;
@@ -3294,7 +3383,11 @@ pdf_document_annotations_save_annotation (EvDocumentAnnotations *document_annota
 		color.red = CLAMP ((guint) (ev_color.red * 65535), 0, 65535);
 		color.green = CLAMP ((guint) (ev_color.green * 65535), 0, 65535);
 		color.blue = CLAMP ((guint) (ev_color.blue * 65535), 0, 65535);
-		poppler_annot_set_color (poppler_annot, &color);
+		if (EV_IS_ANNOTATION_FREE_TEXT (annot))
+			poppler_annot_free_text_set_font_color (
+				POPPLER_ANNOT_FREE_TEXT (poppler_annot), &color);
+		else
+			poppler_annot_set_color (poppler_annot, &color);
 	}
 
 	if (mask & EV_ANNOTATIONS_SAVE_AREA && !EV_IS_ANNOTATION_TEXT_MARKUP (annot)) {
@@ -3322,7 +3415,9 @@ pdf_document_annotations_save_annotation (EvDocumentAnnotations *document_annota
 			poppler_annot_markup_set_label (markup, ev_annotation_markup_get_label (ev_markup));
 		if (mask & EV_ANNOTATIONS_SAVE_OPACITY)
 			poppler_annot_markup_set_opacity (markup, ev_annotation_markup_get_opacity (ev_markup));
-		if (mask & EV_ANNOTATIONS_SAVE_POPUP_RECT) {
+		if ((mask & EV_ANNOTATIONS_SAVE_POPUP_RECT) &&
+		    (!EV_IS_ANNOTATION_FREE_TEXT (annot) ||
+		     ev_annotation_markup_has_popup (ev_markup))) {
 			EvPage *page;
 			EvRectangle ev_rect;
 			PopplerRectangle poppler_rect;
@@ -3343,7 +3438,9 @@ pdf_document_annotations_save_annotation (EvDocumentAnnotations *document_annota
 			else
 				poppler_annot_markup_set_popup (markup, &poppler_rect);
 		}
-		if (mask & EV_ANNOTATIONS_SAVE_POPUP_IS_OPEN)
+		if ((mask & EV_ANNOTATIONS_SAVE_POPUP_IS_OPEN) &&
+		    (!EV_IS_ANNOTATION_FREE_TEXT (annot) ||
+		     ev_annotation_markup_has_popup (ev_markup)))
 			poppler_annot_markup_set_popup_is_open (markup, ev_annotation_markup_get_popup_is_open (ev_markup));
 	}
 
@@ -3409,6 +3506,11 @@ pdf_document_annotations_save_annotation (EvDocumentAnnotations *document_annota
 						"poppler-annot",
 						new_annot,
 						(GDestroyNotify) g_object_unref);
+
+			/* Replacing the object data releases the old Poppler annotation.
+			 * Keep all following save-mask operations on the replacement. */
+			poppler_annot = new_annot;
+			text_markup = POPPLER_ANNOT_TEXT_MARKUP (new_annot);
 		}
 
 		if (mask & EV_ANNOTATIONS_SAVE_AREA) {
@@ -3427,7 +3529,7 @@ pdf_document_annotations_save_annotation (EvDocumentAnnotations *document_annota
 			poppler_annot_set_rectangle (poppler_annot, &bbox);
 			g_array_unref (quads);
 
-			if (bbox.x1 != 0 && bbox.y1 != 0 && bbox.x2 != 0 && bbox.y2 != 0) {
+			if (bbox.x2 > bbox.x1 && bbox.y2 > bbox.y1) {
 				gdouble height;
 
 				poppler_page_get_size (poppler_page, NULL, &height);
@@ -3443,6 +3545,19 @@ pdf_document_annotations_save_annotation (EvDocumentAnnotations *document_annota
 			}
 			ev_annotation_set_area (annot, &area);
 		}
+	}
+
+	if (EV_IS_ANNOTATION_FREE_TEXT (annot) &&
+	    (mask & EV_ANNOTATIONS_SAVE_FREE_TEXT_FONT)) {
+		EvAnnotationFreeText *free_text = EV_ANNOTATION_FREE_TEXT (annot);
+		PopplerAnnotFreeText *poppler_free_text = POPPLER_ANNOT_FREE_TEXT (poppler_annot);
+		PopplerFontDescription *font_desc;
+
+		font_desc = poppler_font_description_new (
+			ev_annotation_free_text_get_font_family (free_text));
+		font_desc->size_pt = ev_annotation_free_text_get_font_size (free_text);
+		poppler_annot_free_text_set_font_desc (poppler_free_text, font_desc);
+		poppler_font_description_free (font_desc);
 	}
 
 	PDF_DOCUMENT (document_annotations)->annots_modified = TRUE;

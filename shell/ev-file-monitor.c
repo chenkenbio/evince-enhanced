@@ -23,6 +23,7 @@
 #include <glib.h>
 #include <gio/gio.h>
 
+#include "ev-file-helpers.h"
 #include "ev-file-monitor.h"
 
 enum {
@@ -151,6 +152,8 @@ ev_file_monitor_new (const gchar *uri)
 
 	ev_monitor = EV_FILE_MONITOR (g_object_new (EV_TYPE_FILE_MONITOR, NULL));
 	priv = GET_PRIVATE (ev_monitor);
+	if (!ev_file_is_local_uri (uri))
+		return ev_monitor;
 
 	file = g_file_new_for_uri (uri);
 	priv->monitor = g_file_monitor_file (file, G_FILE_MONITOR_NONE, NULL, &error);

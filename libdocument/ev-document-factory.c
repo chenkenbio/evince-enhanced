@@ -314,6 +314,11 @@ ev_document_factory_get_document_full (const char           *uri,
 	GError *err = NULL;
 
 	g_return_val_if_fail (uri != NULL, NULL);
+	if (!ev_file_is_local_uri (uri)) {
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+		                     _("Only local documents are supported"));
+		return NULL;
+	}
 
 	document = new_document_for_uri (uri, TRUE, &compression, &err);
 	g_assert (document != NULL || err != NULL);
@@ -445,9 +450,16 @@ ev_document_factory_get_document_for_gfile (GFile *file,
         GFileInfo *file_info;
         const char *content_type;
         char *mime_type = NULL;
+	g_autofree char *uri = NULL;
 
         g_return_val_if_fail (G_IS_FILE (file), NULL);
         g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+	uri = g_file_get_uri (file);
+	if (!ev_file_is_local_uri (uri)) {
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+		                     _("Only local documents are supported"));
+		return NULL;
+	}
 
 
         file_info = g_file_query_info (file,

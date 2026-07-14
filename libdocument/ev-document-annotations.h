@@ -60,8 +60,11 @@ typedef enum {
         /* Text Markup Annotations */
         EV_ANNOTATIONS_SAVE_TEXT_MARKUP_TYPE = 1 << 10,
 
+	/* Free Text Annotations */
+	EV_ANNOTATIONS_SAVE_FREE_TEXT_FONT = 1 << 11,
+
 	/* Save all */
-	EV_ANNOTATIONS_SAVE_ALL              = (1 << 11) - 1
+	EV_ANNOTATIONS_SAVE_ALL              = (1 << 12) - 1
 } EvAnnotationsSaveMask;
 
 typedef enum {

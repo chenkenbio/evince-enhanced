@@ -363,16 +363,19 @@ ev_document_misc_get_pointer_position_impl (GtkWidget *widget,
 	if (!surface)
 		return FALSE;
 
-	gdk_surface_get_device_position (surface,
-					 device_pointer,
-					 &dx, &dy, NULL);
+	if (!gdk_surface_get_device_position (surface,
+	                                      device_pointer,
+	                                      &dx, &dy, NULL))
+		return FALSE;
 
 	if (x)
 		*x = dx;
 	if (y)
 		*y = dy;
 
-	gtk_widget_translate_coordinates (widget, GTK_WIDGET (native), 0, 0, &dx, &dy);
+	if (!gtk_widget_translate_coordinates (widget, GTK_WIDGET (native),
+	                                      0, 0, &dx, &dy))
+		return FALSE;
 
 	if (x)
 		*x -= dx;

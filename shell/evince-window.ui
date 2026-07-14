@@ -35,6 +35,7 @@
           <object class="EvAnnotationsToolbar" id="annots_toolbar">
             <property name="visible">False</property>
             <signal name="begin-add-annot" handler="ev_window_begin_add_annot" swapped="yes" />
+            <signal name="begin-add-text-markup-annot" handler="ev_window_begin_add_text_markup_annot" swapped="yes" />
             <signal name="cancel-add-annot" handler="ev_window_cancel_add_annot" swapped="yes" />
           </object>
         </child>
@@ -343,7 +344,7 @@
       </item>
       <item>
         <attribute name="label" translatable="yes">Fullscreen</attribute>
-        <attribute name="action">win.fullscreen</attribute>
+        <attribute name="action">tabs.fullscreen</attribute>
         <attribute name="verb-icon">view-fullscreen-symbolic</attribute>
       </item>
       <item>
@@ -377,7 +378,7 @@
     <section>
       <item>
         <attribute name="label" translatable="yes">Present as _Slideshow</attribute>
-        <attribute name="action">win.presentation</attribute>
+        <attribute name="action">tabs.presentation</attribute>
       </item>
     </section>
     <section>
@@ -420,6 +421,10 @@
       <item>
         <attribute name="label" translatable="yes">Save Current Settings as Defa_ult</attribute>
         <attribute name="action">win.save-settings</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Preferences</attribute>
+        <attribute name="action">app.preferences</attribute>
       </item>
       <item>
         <attribute name="label" translatable="yes">_Keyboard Shortcuts</attribute>
@@ -473,12 +478,26 @@
         <attribute name="hidden-when">action-disabled</attribute>
       </item>
       <item>
+        <attribute name="label" translatable="yes">Open in New _Tab</attribute>
+        <attribute name="action">win.open-link-new-tab</attribute>
+        <attribute name="hidden-when">action-disabled</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Open in Split _View</attribute>
+        <attribute name="action">win.open-link-split</attribute>
+        <attribute name="hidden-when">action-disabled</attribute>
+      </item>
+      <item>
         <attribute name="label" translatable="yes">Open in New _Window</attribute>
         <attribute name="action">win.open-link-new-window</attribute>
         <attribute name="hidden-when">action-disabled</attribute>
       </item>
     </section>
     <section>
+      <item>
+        <attribute name="label" translatable="yes">Previous _View</attribute>
+        <attribute name="action">win.go-back-history</attribute>
+      </item>
       <item>
         <attribute name="label" translatable="yes">_Previous Page</attribute>
         <attribute name="action">win.go-previous-page</attribute>
@@ -546,6 +565,16 @@
       <item>
         <attribute name="label" translatable="yes">_Highlight Selected Text</attribute>
         <attribute name="action">win.highlight-annotation</attribute>
+        <attribute name="hidden-when">action-disabled</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Underline Selected Text</attribute>
+        <attribute name="action">win.underline-annotation</attribute>
+        <attribute name="hidden-when">action-disabled</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Strike Through Selected Text</attribute>
+        <attribute name="action">win.strike-out-annotation</attribute>
         <attribute name="hidden-when">action-disabled</attribute>
       </item>
       <item>

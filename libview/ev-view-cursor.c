@@ -25,6 +25,7 @@ static const gchar *cursors[] = {
 	[EV_VIEW_CURSOR_LINK]		= "pointer",
 	[EV_VIEW_CURSOR_WAIT]		= "wait",
 	[EV_VIEW_CURSOR_HIDDEN]		= "none",
+	[EV_VIEW_CURSOR_GRAB]		= "grab",
 	[EV_VIEW_CURSOR_DRAG]		= "grabbing",
 	[EV_VIEW_CURSOR_AUTOSCROLL]	= "move",
 	[EV_VIEW_CURSOR_ADD]		= "crosshair",

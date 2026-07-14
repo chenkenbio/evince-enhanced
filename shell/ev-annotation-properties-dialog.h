@@ -40,6 +40,7 @@ typedef struct _EvAnnotationPropertiesDialogClass EvAnnotationPropertiesDialogCl
 GType                      ev_annotation_properties_dialog_get_type             (void) G_GNUC_CONST;
 GtkWidget                 *ev_annotation_properties_dialog_new                  (EvAnnotationType              annot_type);
 GtkWidget                 *ev_annotation_properties_dialog_new_with_annotation  (EvAnnotation                 *annot);
+EvAnnotation              *ev_annotation_properties_dialog_get_annotation       (EvAnnotationPropertiesDialog *dialog);
 
 const gchar               *ev_annotation_properties_dialog_get_author           (EvAnnotationPropertiesDialog *dialog);
 void                       ev_annotation_properties_dialog_get_rgba             (EvAnnotationPropertiesDialog *dialog,
@@ -48,5 +49,7 @@ gdouble                    ev_annotation_properties_dialog_get_opacity          
 gboolean                   ev_annotation_properties_dialog_get_popup_is_open    (EvAnnotationPropertiesDialog *dialog);
 EvAnnotationTextIcon       ev_annotation_properties_dialog_get_text_icon        (EvAnnotationPropertiesDialog *dialog);
 EvAnnotationTextMarkupType ev_annotation_properties_dialog_get_text_markup_type (EvAnnotationPropertiesDialog *dialog);
+gchar                     *ev_annotation_properties_dialog_dup_free_text_font_family (EvAnnotationPropertiesDialog *dialog);
+gdouble                    ev_annotation_properties_dialog_get_free_text_font_size   (EvAnnotationPropertiesDialog *dialog);
 
 G_END_DECLS

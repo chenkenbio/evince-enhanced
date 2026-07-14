@@ -88,6 +88,7 @@
 #include "ev-recent-view.h"
 #include "ev-search-box.h"
 #include "ev-toolbar.h"
+#include "ev-tabbed-window.h"
 
 #ifdef ENABLE_DBUS
 #include "ev-gdbus-generated.h"
@@ -116,6 +117,10 @@ typedef struct {
 	/* UI */
 	GtkWidget *main_box;
 	GtkWidget *toolbar;
+	GtkWindow *host_window;
+	gulong host_maximized_handler;
+	gulong host_width_handler;
+	gulong host_height_handler;
 	GtkWidget *hpaned;
 	GtkWidget *sidebar;
 	GtkWidget *search_box;
@@ -220,7 +225,63 @@ typedef struct {
 	gboolean password_view_cancelled;
 } EvWindowPrivate;
 
+enum {
+	CLOSE_REQUESTED,
+	CLOSE_CANCELLED,
+	N_WINDOW_SIGNALS
+};
+
+static guint window_signals[N_WINDOW_SIGNALS];
+
+G_DEFINE_TYPE_WITH_PRIVATE (EvWindow, ev_window, ADW_TYPE_APPLICATION_WINDOW)
+
 #define GET_PRIVATE(o) ev_window_get_instance_private (o)
+
+static GtkWindow *
+ev_window_get_effective_window (EvWindow *window)
+{
+	EvWindowPrivate *priv = GET_PRIVATE (window);
+
+	return priv->host_window ? priv->host_window : GTK_WINDOW (window);
+}
+
+static gboolean
+ev_window_is_additional_tab (EvWindow *window)
+{
+	GtkWindow *host = ev_window_get_effective_window (window);
+
+	return EV_IS_TABBED_WINDOW (host) &&
+	       ev_tabbed_window_get_n_tabs (EV_TABBED_WINDOW (host)) > 1;
+}
+
+static gboolean
+ev_window_is_active_host_tab (EvWindow *window)
+{
+	GtkWindow *host = ev_window_get_effective_window (window);
+
+	return !EV_IS_TABBED_WINDOW (host) ||
+	       ev_tabbed_window_get_active_controller (EV_TABBED_WINDOW (host)) == window;
+}
+
+static void
+ev_window_finish_close (EvWindow *window)
+{
+	EvWindowPrivate *priv = GET_PRIVATE (window);
+
+	if (priv->host_window)
+		g_signal_emit (window, window_signals[CLOSE_REQUESTED], 0);
+	else
+		gtk_window_destroy (GTK_WINDOW (window));
+}
+
+static void
+ev_window_cancel_close (EvWindow *window)
+{
+	EvWindowPrivate *priv = GET_PRIVATE (window);
+
+	if (priv->host_window)
+		g_signal_emit (window, window_signals[CLOSE_CANCELLED], 0);
+}
 
 #define EV_WINDOW_IS_PRESENTATION(priv) (priv->presentation_view != NULL)
 
@@ -229,13 +290,31 @@ typedef struct {
 #define GS_LOCKDOWN_PRINT        "disable-printing"
 #define GS_LOCKDOWN_PRINT_SETUP  "disable-print-setup"
 
-#define GS_SCHEMA_NAME           "org.gnome.Evince"
+#define GS_SCHEMA_NAME           "io.github.chenkenbio.EvinceEnhanced"
 #define GS_OVERRIDE_RESTRICTIONS "override-restrictions"
 #define GS_PAGE_CACHE_SIZE       "page-cache-size"
 #define GS_AUTO_RELOAD           "auto-reload"
 #define GS_LAST_DOCUMENT_DIRECTORY "document-directory"
 #define GS_LAST_PICTURES_DIRECTORY "pictures-directory"
 #define GS_ALLOW_LINKS_CHANGE_ZOOM "allow-links-change-zoom"
+#define GS_HIGHLIGHT_ANNOTATION_COLOR "highlight-annotation-color"
+#define GS_UNDERLINE_ANNOTATION_COLOR "underline-annotation-color"
+#define GS_STRIKE_OUT_ANNOTATION_COLOR "strike-out-annotation-color"
+#define GS_FREE_TEXT_ANNOTATION_COLOR "free-text-annotation-color"
+#define GS_FREE_TEXT_ANNOTATION_FONT_FAMILY "free-text-annotation-font-family"
+#define GS_FREE_TEXT_ANNOTATION_FONT_SIZE "free-text-annotation-font-size"
+
+typedef struct {
+	EvAnnotationTextMarkupType type;
+	const char                *settings_key;
+	const char                *fallback;
+} EvAnnotationColorSetting;
+
+static const EvAnnotationColorSetting annotation_color_settings[] = {
+	{ EV_ANNOTATION_TEXT_MARKUP_HIGHLIGHT,  GS_HIGHLIGHT_ANNOTATION_COLOR,  "#f9f06b" },
+	{ EV_ANNOTATION_TEXT_MARKUP_UNDERLINE,  GS_UNDERLINE_ANNOTATION_COLOR,  "#62a0ea" },
+	{ EV_ANNOTATION_TEXT_MARKUP_STRIKE_OUT, GS_STRIKE_OUT_ANNOTATION_COLOR, "#ed333b" },
+};
 
 #define LINKS_SIDEBAR_ID "links"
 #define THUMBNAILS_SIDEBAR_ID "thumbnails"
@@ -285,6 +364,12 @@ static void     ev_window_popup_cmd_open_link           (GSimpleAction    *actio
 							 GVariant         *parameter,
 							 gpointer          user_data);
 static void     ev_window_popup_cmd_open_link_new_window(GSimpleAction    *action,
+							 GVariant         *parameter,
+							 gpointer          user_data);
+static void     ev_window_popup_cmd_open_link_new_tab   (GSimpleAction    *action,
+							 GVariant         *parameter,
+							 gpointer          user_data);
+static void     ev_window_popup_cmd_open_link_split     (GSimpleAction    *action,
 							 GVariant         *parameter,
 							 gpointer          user_data);
 static void     ev_window_popup_cmd_copy_link_address   (GSimpleAction    *action,
@@ -345,14 +430,16 @@ static void     recent_view_item_activated_cb           (EvRecentView     *recen
                                                          EvWindow         *ev_window);
 static void     ev_window_begin_add_annot               (EvWindow         *ev_window,
 							 EvAnnotationType  annot_type);
+static void     ev_window_begin_add_text_markup_annot   (EvWindow                     *ev_window,
+								 EvAnnotationTextMarkupType markup_type);
 static void	ev_window_cancel_add_annot		(EvWindow *window);
+static void     ev_window_show_annot_properties         (EvWindow         *window,
+								 EvAnnotation     *annot);
 static void     ev_window_cmd_toggle_edit_annots 	(GSimpleAction *action,
 							 GVariant      *state,
 							 gpointer       user_data);
 
 static gchar *nautilus_sendto = NULL;
-
-G_DEFINE_TYPE_WITH_PRIVATE (EvWindow, ev_window, ADW_TYPE_APPLICATION_WINDOW)
 
 static gboolean
 ev_window_is_recent_view (EvWindow *ev_window)
@@ -471,6 +558,8 @@ ev_window_update_actions_sensitivity (EvWindow *ev_window)
         /* Edit menu */
 	ev_window_set_action_enabled (ev_window, "select-all", has_pages &&
 				      can_get_text && !recent_view_mode);
+	ev_window_set_action_enabled (ev_window, "interaction-mode", has_pages &&
+				      !recent_view_mode);
 	ev_window_set_action_enabled (ev_window, "find", can_find &&
 				      !recent_view_mode);
 	ev_window_set_action_enabled (ev_window, "toggle-find", can_find &&
@@ -478,6 +567,10 @@ ev_window_update_actions_sensitivity (EvWindow *ev_window)
 	ev_window_set_action_enabled (ev_window, "add-annotation", can_annotate &&
 				      !recent_view_mode);
 	ev_window_set_action_enabled (ev_window, "highlight-annotation", can_annotate &&
+				      !recent_view_mode);
+	ev_window_set_action_enabled (ev_window, "underline-annotation", can_annotate &&
+				      !recent_view_mode);
+	ev_window_set_action_enabled (ev_window, "strike-out-annotation", can_annotate &&
 				      !recent_view_mode);
 	ev_window_set_action_enabled (ev_window, "toggle-edit-annots", can_annotate &&
 				      !recent_view_mode);
@@ -1220,7 +1313,7 @@ setup_model_from_metadata (EvWindow *window)
 	/* Zoom */
 	if (ev_document_model_get_sizing_mode (priv->model) == EV_SIZING_FREE) {
 		if (ev_metadata_get_double (priv->metadata, "zoom", &zoom)) {
-			zoom *= ev_document_misc_get_widget_dpi  (GTK_WIDGET (window)) / 72.0;
+			zoom *= ev_document_misc_get_widget_dpi (GTK_WIDGET (ev_window_get_effective_window (window))) / 72.0;
 			ev_document_model_set_scale (priv->model, zoom);
 		}
 	}
@@ -1272,7 +1365,7 @@ setup_model_from_metadata (EvWindow *window)
 
 	/* Fullscreen */
 	if (ev_metadata_get_boolean (priv->metadata, "fullscreen", &fullscreen)) {
-		if (fullscreen)
+		if (fullscreen && !ev_window_is_additional_tab (window))
 			ev_window_run_fullscreen (window);
 	}
 }
@@ -1291,8 +1384,8 @@ monitor_get_dimensions (EvWindow *ev_window,
 	*width = 0;
 	*height = 0;
 
-	display = gtk_widget_get_display (GTK_WIDGET (ev_window));
-	native = gtk_widget_get_native (GTK_WIDGET (ev_window));
+	display = gtk_widget_get_display (GTK_WIDGET (ev_window_get_effective_window (ev_window)));
+	native = gtk_widget_get_native (GTK_WIDGET (ev_window_get_effective_window (ev_window)));
 
 	if (native) {
 		surface = gtk_native_get_surface (native);
@@ -1340,6 +1433,11 @@ setup_document_from_metadata (EvWindow *window)
 	else if (n_pages == 2)
 		ev_document_model_set_dual_page_odd_pages_left (priv->model, TRUE);
 
+	/* Per-document defaults must not resize a physical window which already
+	 * contains another tab. */
+	if (ev_window_is_additional_tab (window))
+		return;
+
 	g_settings_get (priv->default_settings, "window-ratio", "(dd)", &width_ratio, &height_ratio);
 	if (width_ratio > 0. && height_ratio > 0.) {
 		gdouble    document_width;
@@ -1362,7 +1460,7 @@ setup_document_from_metadata (EvWindow *window)
 		}
 
 		if (request_width > 0 && request_height > 0) {
-			gtk_window_set_default_size (GTK_WINDOW (window),
+			gtk_window_set_default_size (ev_window_get_effective_window (window),
 						     request_width,
 						     request_height);
 		}
@@ -1377,19 +1475,19 @@ setup_size_from_metadata (EvWindow *window)
 	gboolean maximized;
 	EvWindowPrivate *priv = GET_PRIVATE (window);
 
-	if (!priv->metadata)
+	if (!priv->metadata || ev_window_is_additional_tab (window))
 		return;
 
         if (ev_metadata_get_int (priv->metadata, "window_width", &width) &&
 	    ev_metadata_get_int (priv->metadata, "window_height", &height)) {
-		gtk_window_set_default_size (GTK_WINDOW (window), width, height);
+		gtk_window_set_default_size (ev_window_get_effective_window (window), width, height);
 	}
 
 	if (ev_metadata_get_boolean (priv->metadata, "window_maximized", &maximized)) {
 		if (maximized) {
-			gtk_window_maximize (GTK_WINDOW (window));
+			gtk_window_maximize (ev_window_get_effective_window (window));
 		} else {
-			gtk_window_unmaximize (GTK_WINDOW (window));
+			gtk_window_unmaximize (ev_window_get_effective_window (window));
 		}
 	}
 }
@@ -1405,7 +1503,7 @@ setup_view_from_metadata (EvWindow *window)
 
 	/* Presentation */
 	if (ev_metadata_get_boolean (priv->metadata, "presentation", &presentation)) {
-		if (presentation)
+		if (presentation && !ev_window_is_additional_tab (window))
 			ev_window_run_presentation (window);
 	}
 
@@ -1508,6 +1606,59 @@ lockdown_changed (GSettings   *lockdown,
 }
 #endif
 
+static void
+ev_window_apply_annotation_colors (EvWindow  *ev_window,
+				   GSettings *settings)
+{
+	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
+
+	if (!EV_IS_VIEW (priv->view))
+		return;
+
+	for (guint i = 0; i < G_N_ELEMENTS (annotation_color_settings); i++) {
+		const EvAnnotationColorSetting *setting = &annotation_color_settings[i];
+		g_autofree char *value = g_settings_get_string (settings, setting->settings_key);
+		GdkRGBA color;
+
+		if (!gdk_rgba_parse (&color, value) &&
+		    !gdk_rgba_parse (&color, setting->fallback))
+			color = EV_ANNOTATION_DEFAULT_COLOR;
+		ev_view_set_text_markup_annotation_color (EV_VIEW (priv->view),
+			                                              setting->type,
+			                                              &color);
+	}
+
+	{
+		g_autofree char *value = g_settings_get_string (settings,
+		                                                  GS_FREE_TEXT_ANNOTATION_COLOR);
+		g_autofree char *font_family = g_settings_get_string (
+			settings, GS_FREE_TEXT_ANNOTATION_FONT_FAMILY);
+		gdouble font_size = g_settings_get_double (settings,
+		                                         GS_FREE_TEXT_ANNOTATION_FONT_SIZE);
+		GdkRGBA color;
+
+		if (!gdk_rgba_parse (&color, value))
+			color = (GdkRGBA) { 0., 0., 0., 1. };
+		if (!font_family || font_family[0] == '\0') {
+			g_free (g_steal_pointer (&font_family));
+			font_family = g_strdup ("Sans");
+		}
+		if (font_size < 1. || font_size > 512.)
+			font_size = 12.;
+		ev_view_set_free_text_annotation_style (EV_VIEW (priv->view),
+		                                        &color, font_family, font_size);
+	}
+}
+
+static void
+annotation_color_changed (GSettings   *settings,
+			  const char  *key,
+			  EvWindow    *ev_window)
+{
+	(void) key;
+	ev_window_apply_annotation_colors (ev_window, settings);
+}
+
 static GSettings *
 ev_window_ensure_settings (EvWindow *ev_window)
 {
@@ -1526,10 +1677,27 @@ ev_window_ensure_settings (EvWindow *ev_window)
 			  "changed::"GS_PAGE_CACHE_SIZE,
 			  G_CALLBACK (page_cache_size_changed),
 			  ev_window);
-        g_signal_connect (priv->settings,
+	g_signal_connect (priv->settings,
 			  "changed::"GS_ALLOW_LINKS_CHANGE_ZOOM,
 			  G_CALLBACK (allow_links_change_zoom_changed),
 			  ev_window);
+	for (guint i = 0; i < G_N_ELEMENTS (annotation_color_settings); i++) {
+		g_autofree char *signal_name =
+			g_strdup_printf ("changed::%s", annotation_color_settings[i].settings_key);
+
+		g_signal_connect (priv->settings, signal_name,
+		                  G_CALLBACK (annotation_color_changed), ev_window);
+	}
+	g_signal_connect (priv->settings,
+	                  "changed::"GS_FREE_TEXT_ANNOTATION_COLOR,
+	                  G_CALLBACK (annotation_color_changed), ev_window);
+	g_signal_connect (priv->settings,
+	                  "changed::"GS_FREE_TEXT_ANNOTATION_FONT_FAMILY,
+	                  G_CALLBACK (annotation_color_changed), ev_window);
+	g_signal_connect (priv->settings,
+	                  "changed::"GS_FREE_TEXT_ANNOTATION_FONT_SIZE,
+	                  G_CALLBACK (annotation_color_changed), ev_window);
+	ev_window_apply_annotation_colors (ev_window, priv->settings);
 
         return priv->settings;
 }
@@ -1547,6 +1715,12 @@ ev_window_setup_document (EvWindow *ev_window)
 	ev_window_title_set_document (priv->title, document);
 	ev_window_title_set_filename (priv->title,
 				      priv->display_name);
+	/* The document may already be modified when another controller starts
+	 * displaying it (for example, a one-tab split). Rebuild the indicator after
+	 * the title itself so the setup pass cannot overwrite the bullet. */
+	priv->is_modified = FALSE;
+	if (ev_document_get_modified (document))
+		ev_window_document_modified_cb (document, NULL, ev_window);
 
         ev_window_ensure_settings (ev_window);
 
@@ -1615,8 +1789,10 @@ ev_window_set_document (EvWindow *ev_window, EvDocument *document)
 	if (priv->document == document)
 		return;
 
-	if (priv->document)
+	if (priv->document) {
+		g_clear_signal_handler (&priv->modified_handler_id, priv->document);
 		g_object_unref (priv->document);
+	}
 	priv->document = g_object_ref (document);
 
 	ev_window_set_message_area (ev_window, NULL);
@@ -1918,6 +2094,17 @@ ev_window_get_uri (EvWindow *ev_window)
 	return priv->uri;
 }
 
+gboolean
+ev_window_has_document (EvWindow *ev_window)
+{
+	EvWindowPrivate *priv;
+
+	g_return_val_if_fail (EV_IS_WINDOW (ev_window), FALSE);
+
+	priv = GET_PRIVATE (ev_window);
+	return priv->document != NULL;
+}
+
 /**
  * ev_window_close_dialogs:
  * @ev_window: The window where dialogs will be closed.
@@ -2121,7 +2308,7 @@ window_open_file_copy_ready_cb (GFile        *source,
 	if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_NOT_MOUNTED)) {
 		GMountOperation *operation;
 
-		operation = gtk_mount_operation_new (GTK_WINDOW (ev_window));
+		operation = gtk_mount_operation_new (ev_window_get_effective_window (ev_window));
 		g_file_mount_enclosing_volume (source,
 					       G_MOUNT_MOUNT_NONE,
 					       operation, NULL,
@@ -2299,6 +2486,12 @@ ev_window_open_uri (EvWindow       *ev_window,
 	GFile *source_file;
 	g_autofree char *path = NULL;
 
+	if (!ev_file_is_local_uri (uri)) {
+		ev_window_error_message (ev_window, NULL, "%s",
+					 _("Remote documents cannot be opened."));
+		return;
+	}
+
 	priv->in_reload = FALSE;
 
 	g_clear_pointer (&priv->search_string, g_free);
@@ -2378,9 +2571,17 @@ ev_window_open_document (EvWindow       *ev_window,
 			 const gchar    *search_string)
 {
 	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
+	const gchar *uri;
 
 	if (document == priv->document)
 		return;
+
+	uri = ev_document_get_uri (document);
+	if (uri && !ev_file_is_local_uri (uri)) {
+		ev_window_error_message (ev_window, NULL, "%s",
+					 _("Remote documents cannot be opened."));
+		return;
+	}
 
 	ev_window_close_dialogs (ev_window);
 	ev_window_clear_load_job (ev_window);
@@ -2762,7 +2963,7 @@ ev_window_cmd_file_open (GSimpleAction *action,
 	GtkFileChooserNative *chooser;
 
 	chooser = gtk_file_chooser_native_new (_("Open Document"),
-					       GTK_WINDOW (window),
+					       ev_window_get_effective_window (window),
 					       GTK_FILE_CHOOSER_ACTION_OPEN,
 					       _("_Open"),
 					       _("_Cancel"));
@@ -2780,25 +2981,70 @@ ev_window_cmd_file_open (GSimpleAction *action,
 	gtk_native_dialog_show (GTK_NATIVE_DIALOG (chooser));
 }
 
+gboolean
+ev_window_open_copy_from (EvWindow   *target,
+			          EvWindow   *source,
+			          EvLinkDest *dest)
+{
+	EvWindowPrivate *source_priv;
+	EvWindowPrivate *target_priv;
+	gint source_page = -1;
+
+	g_return_val_if_fail (EV_IS_WINDOW (target), FALSE);
+	g_return_val_if_fail (EV_IS_WINDOW (source), FALSE);
+	g_return_val_if_fail (target != source, FALSE);
+
+	source_priv = GET_PRIVATE (source);
+	target_priv = GET_PRIVATE (target);
+	if (!source_priv->document || !ev_window_is_empty (target))
+		return FALSE;
+
+	/* The loaded EvDocument is deliberately shared, as it is for Open a Copy.
+	 * Each EvWindow still owns an independent model, view, toolbar, and history.
+	 * Commit a live inline editor before exposing the document in the new view. */
+	ev_view_commit_pending_annotation_edit (EV_VIEW (source_priv->view));
+	if (!dest)
+		source_page = ev_document_model_get_page (source_priv->model);
+
+	g_set_object (&target_priv->metadata, source_priv->metadata);
+	g_set_object (&target_priv->bookmarks, source_priv->bookmarks);
+	if (target_priv->bookmarks) {
+		ev_sidebar_bookmarks_set_bookmarks (
+			EV_SIDEBAR_BOOKMARKS (target_priv->sidebar_bookmarks),
+			target_priv->bookmarks);
+	}
+	g_clear_pointer (&target_priv->display_name, g_free);
+	target_priv->display_name = g_strdup (source_priv->display_name);
+	g_clear_pointer (&target_priv->edit_name, g_free);
+	target_priv->edit_name = g_strdup (source_priv->edit_name);
+	ev_window_open_document (target, source_priv->document, dest,
+	                         EV_WINDOW_MODE_NORMAL, NULL);
+	if (source_page >= 0) {
+		/* An implicit current-page copy is not a followed link and must not seed
+		 * Previous/Next View in the new controller. */
+		ev_history_freeze (target_priv->history);
+		ev_document_model_set_page (target_priv->model, source_page);
+		ev_history_thaw (target_priv->history);
+	}
+	gtk_widget_set_visible (target_priv->sidebar,
+	                        gtk_widget_is_visible (source_priv->sidebar));
+
+	return TRUE;
+}
+
 static void
 ev_window_open_copy_at_dest (EvWindow   *window,
 			     EvLinkDest *dest)
 {
-	EvWindowPrivate *priv = GET_PRIVATE (window);
-	EvWindow *new_window = EV_WINDOW (ev_window_new ());
-	EvWindowPrivate *new_priv = GET_PRIVATE (new_window);
+	EvTabbedWindow *new_shell = ev_tabbed_window_new ();
+	EvWindow *new_window = ev_tabbed_window_get_active_controller (new_shell);
 
-	if (priv->metadata)
-		new_priv->metadata = g_object_ref (priv->metadata);
-	new_priv->display_name = g_strdup (priv->display_name);
-	new_priv->edit_name = g_strdup (priv->edit_name);
-	ev_window_open_document (new_window,
-				 priv->document,
-				 dest, 0, NULL);
-	gtk_widget_set_visible (new_priv->sidebar,
-				gtk_widget_is_visible (priv->sidebar));
+	if (!ev_window_open_copy_from (new_window, window, dest)) {
+		gtk_window_destroy (GTK_WINDOW (new_shell));
+		return;
+	}
 
-	gtk_window_present (GTK_WINDOW (new_window));
+	gtk_window_present (GTK_WINDOW (new_shell));
 }
 
 static void
@@ -2939,6 +3185,14 @@ ev_window_save_remote (EvWindow  *ev_window,
 		       GFile     *dst)
 {
 	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
+	g_autofree gchar *uri = g_file_get_uri (dst);
+
+	if (!ev_file_is_local_uri (uri)) {
+		ev_tmp_file_unlink (src);
+		ev_window_error_message (ev_window, NULL, "%s",
+					 _("Files can only be saved to local locations."));
+		return;
+	}
 
 	ev_window_reset_progress_cancellable (ev_window);
 	g_object_set_data (G_OBJECT (dst), "ev-window", ev_window);
@@ -2979,10 +3233,14 @@ ev_window_save_job_cb (EvJob     *job,
 {
 	EvWindowPrivate *priv = GET_PRIVATE (window);
 	if (ev_job_is_failed (job)) {
+		gboolean close_was_pending = priv->close_after_save;
+
 		priv->close_after_save = FALSE;
 		ev_window_error_message (window, job->error,
 					 _("The file could not be saved as “%s”."),
 					 EV_JOB_SAVE (job)->uri);
+		if (close_was_pending)
+			ev_window_cancel_close (window);
 	} else {
 		gtk_recent_manager_add_item (gtk_recent_manager_get_default (),
 					     EV_JOB_SAVE (job)->uri);
@@ -2991,7 +3249,7 @@ ev_window_save_job_cb (EvJob     *job,
 	ev_window_clear_save_job (window);
 
 	if (priv->close_after_save)
-		g_idle_add_once ((GSourceOnceFunc)gtk_window_destroy, window);
+		g_idle_add_once ((GSourceOnceFunc) ev_window_finish_close, window);
 }
 
 static void
@@ -3004,7 +3262,11 @@ file_save_dialog_response_cb (GtkWidget *fc,
 	gchar *uri;
 
 	if (response_id != GTK_RESPONSE_ACCEPT) {
+		gboolean close_was_pending = priv->close_after_save;
+
 		priv->close_after_save = FALSE;
+		if (close_was_pending)
+			ev_window_cancel_close (ev_window);
 		g_object_unref (fc);
 		return;
 	}
@@ -3014,6 +3276,19 @@ file_save_dialog_response_cb (GtkWidget *fc,
 
 	file = gtk_file_chooser_get_file (GTK_FILE_CHOOSER (fc));
 	uri = g_file_get_uri (file);
+	if (!ev_file_is_local_uri (uri)) {
+		gboolean close_was_pending = priv->close_after_save;
+
+		priv->close_after_save = FALSE;
+		ev_window_error_message (ev_window, NULL, "%s",
+					 _("Files can only be saved to local locations."));
+		if (close_was_pending)
+			ev_window_cancel_close (ev_window);
+		g_free (uri);
+		g_object_unref (file);
+		g_object_unref (fc);
+		return;
+	}
 
 	/* FIXME: remote copy should be done here rather than in the save job,
 	 * so that we can track progress and cancel the operation
@@ -3029,6 +3304,7 @@ file_save_dialog_response_cb (GtkWidget *fc,
 	ev_job_scheduler_push_job (priv->save_job, EV_JOB_PRIORITY_NONE);
 
 	g_free (uri);
+	g_object_unref (file);
 	g_object_unref (fc);
 }
 
@@ -3041,9 +3317,11 @@ ev_window_save_as (EvWindow *ev_window)
 	GFile *file, *parent, *dest_file;
 	const gchar *default_dir, *dest_dir, *documents_dir;
 
+	ev_view_commit_pending_annotation_edit (EV_VIEW (priv->view));
+
 	fc = gtk_file_chooser_native_new (
 		_("Save As…"),
-		GTK_WINDOW (ev_window), GTK_FILE_CHOOSER_ACTION_SAVE,
+		ev_window_get_effective_window (ev_window), GTK_FILE_CHOOSER_ACTION_SAVE,
 		_("_Save"),
 		_("_Cancel"));
 
@@ -3497,7 +3775,7 @@ ev_window_print_operation_done (EvPrintOperation       *op,
 		 * the printing progress, so it's better to
 		 * use a popup dialog in this case
 		 */
-		dialog = gtk_message_dialog_new (GTK_WINDOW (ev_window),
+		dialog = gtk_message_dialog_new (ev_window_get_effective_window (ev_window),
 						 GTK_DIALOG_DESTROY_WITH_PARENT,
 						 GTK_MESSAGE_ERROR,
 						 GTK_BUTTONS_CLOSE,
@@ -3523,7 +3801,7 @@ ev_window_print_operation_done (EvPrintOperation       *op,
 	ev_window_print_update_pending_jobs_message (ev_window, n_jobs);
 
 	if (n_jobs == 0 && priv->close_after_print)
-		g_idle_add_once ((GSourceOnceFunc)gtk_window_destroy,
+		g_idle_add_once ((GSourceOnceFunc) ev_window_finish_close,
 				 ev_window);
 }
 
@@ -3617,6 +3895,7 @@ ev_window_print_range (EvWindow *ev_window,
 	g_return_if_fail (EV_IS_WINDOW (ev_window));
 	priv = GET_PRIVATE (ev_window);
 	g_return_if_fail (priv->document != NULL);
+	ev_view_commit_pending_annotation_edit (EV_VIEW (priv->view));
 
 	if (!priv->print_queue)
 		priv->print_queue = g_queue_new ();
@@ -3686,7 +3965,7 @@ ev_window_print_range (EvWindow *ev_window,
 	g_object_unref (print_page_setup);
 	g_key_file_free (print_settings_file);
 
-	ev_print_operation_run (op, GTK_WINDOW (ev_window));
+	ev_print_operation_run (op, ev_window_get_effective_window (ev_window));
 }
 
 static void
@@ -3723,7 +4002,7 @@ ev_window_cmd_file_properties (GSimpleAction *action,
 		g_object_add_weak_pointer (G_OBJECT (priv->properties),
 					   (gpointer) &(priv->properties));
 		gtk_window_set_transient_for (GTK_WINDOW (priv->properties),
-					      GTK_WINDOW (ev_window));
+					      ev_window_get_effective_window (ev_window));
 	}
 
 	ev_document_fc_mutex_lock ();
@@ -3756,11 +4035,12 @@ document_modified_confirmation_dialog_response (GtkDialog *dialog,
 		ev_window_save_as (ev_window);
 		break;
 	case GTK_RESPONSE_NO:
-		gtk_window_destroy (GTK_WINDOW (ev_window));
+		ev_window_finish_close (ev_window);
 		break;
 	case GTK_RESPONSE_CANCEL:
 	default:
 		priv->close_after_save = FALSE;
+		ev_window_cancel_close (ev_window);
 	}
 }
 
@@ -3777,6 +4057,11 @@ ev_window_check_document_modified (EvWindow      *ev_window,
 	if (!document)
 		return FALSE;
 
+	/* Inline annotation editors retain their buffer while focused. Flush it
+	 * before inspecting the backend's modified state so close/reload cannot
+	 * silently discard the newest text. */
+	ev_view_commit_pending_annotation_edit (EV_VIEW (priv->view));
+
 	if (EV_IS_DOCUMENT_FORMS (document) &&
 	    ev_document_forms_document_is_modified (EV_DOCUMENT_FORMS (document))) {
 		secondary_text = _("Document contains form fields that have been filled out.");
@@ -3787,7 +4072,7 @@ ev_window_check_document_modified (EvWindow      *ev_window,
 		return FALSE;
 	}
 
-	dialog = gtk_message_dialog_new (GTK_WINDOW (ev_window),
+	dialog = gtk_message_dialog_new (ev_window_get_effective_window (ev_window),
 					 GTK_DIALOG_MODAL,
 					 GTK_MESSAGE_QUESTION,
 					 GTK_BUTTONS_NONE,
@@ -3850,8 +4135,9 @@ print_jobs_confirmation_dialog_response (GtkDialog *dialog,
 	switch (response) {
 	case GTK_RESPONSE_YES:
 		if (!priv->print_queue ||
-		    g_queue_is_empty (priv->print_queue))
-			gtk_window_destroy (GTK_WINDOW (ev_window));
+		    g_queue_is_empty (priv->print_queue)) {
+			ev_window_finish_close (ev_window);
+		}
 		else
 			priv->close_after_print = TRUE;
 		break;
@@ -3862,12 +4148,13 @@ print_jobs_confirmation_dialog_response (GtkDialog *dialog,
 			gtk_widget_set_sensitive (GTK_WIDGET (ev_window), FALSE);
 			ev_window_print_cancel (ev_window);
 		} else {
-			gtk_window_destroy (GTK_WINDOW (ev_window));
+			ev_window_finish_close (ev_window);
 		}
 		break;
 	case GTK_RESPONSE_CANCEL:
 	default:
 		priv->close_after_print = FALSE;
+		ev_window_cancel_close (ev_window);
 	}
 }
 
@@ -3885,7 +4172,7 @@ ev_window_check_print_queue (EvWindow *ev_window)
 	if (n_print_jobs == 0)
 		return FALSE;
 
-	dialog = gtk_message_dialog_new (GTK_WINDOW (ev_window),
+	dialog = gtk_message_dialog_new (ev_window_get_effective_window (ev_window),
 					 GTK_DIALOG_MODAL,
 					 GTK_MESSAGE_QUESTION,
 					 GTK_BUTTONS_NONE,
@@ -3955,7 +4242,7 @@ ev_window_save_settings (EvWindow *ev_window)
 	g_settings_set_boolean (settings, "dual-page-odd-left",
 				ev_document_model_get_dual_page_odd_pages_left (model));
 	g_settings_set_boolean (settings, "fullscreen",
-				gtk_window_is_fullscreen (GTK_WINDOW (ev_window)) &&
+				gtk_window_is_fullscreen (ev_window_get_effective_window (ev_window)) &&
 				!EV_WINDOW_IS_PRESENTATION (priv));
 	g_settings_set_boolean (settings, "inverted-colors",
 				ev_document_model_get_inverted_colors (model));
@@ -3964,7 +4251,7 @@ ev_window_save_settings (EvWindow *ev_window)
 	if (sizing_mode == EV_SIZING_FREE) {
 		gdouble zoom = ev_document_model_get_scale (model);
 
-		zoom *= 72.0 / ev_document_misc_get_widget_dpi (GTK_WIDGET (ev_window));
+		zoom *= 72.0 / ev_document_misc_get_widget_dpi (GTK_WIDGET (ev_window_get_effective_window (ev_window)));
 		g_settings_set_double (settings, "zoom", zoom);
 	}
 	g_settings_set_boolean (settings, "show-sidebar",
@@ -3993,8 +4280,6 @@ ev_window_close (EvWindow *ev_window)
 		ev_document_model_set_page (priv->model, current_page);
 	}
 
-	g_clear_signal_handler (&priv->modified_handler_id, priv->document);
-
 	if (ev_window_check_document_modified (ev_window, EV_WINDOW_ACTION_CLOSE))
 		return FALSE;
 
@@ -4003,6 +4288,8 @@ ev_window_close (EvWindow *ev_window)
 
 	if (!ev_window_is_recent_view (ev_window))
 		ev_window_save_settings (ev_window);
+
+	g_clear_signal_handler (&priv->modified_handler_id, priv->document);
 
 	return TRUE;
 }
@@ -4014,8 +4301,7 @@ ev_window_cmd_file_close_window (GSimpleAction *action,
 {
 	EvWindow *ev_window = user_data;
 
-	if (ev_window_close (ev_window))
-		gtk_window_destroy (GTK_WINDOW (ev_window));
+	ev_window_request_close (ev_window);
 }
 
 /**
@@ -4040,7 +4326,7 @@ ev_window_show_help (EvWindow   *window,
                 uri = g_strdup ("help:evince");
         }
 
-        gtk_show_uri (GTK_WINDOW (window), uri, GDK_CURRENT_TIME);
+	gtk_show_uri (ev_window_get_effective_window (window), uri, GDK_CURRENT_TIME);
         g_free (uri);
 }
 
@@ -4089,13 +4375,13 @@ ev_window_cmd_about (GSimpleAction *action,
         for (p = documenters; *p; ++p)
                 *p = _(*p);
 
-        adw_show_about_window (GTK_WINDOW (ev_window),
-                               "application-name", _("Evince"),
+	adw_show_about_window (ev_window_get_effective_window (ev_window),
+                               "application-name", _("Evince Enhanced"),
                                "version", VERSION,
                                "copyright", _("© 1996–2023 The Evince document viewer authors"),
                                "license-type", GTK_LICENSE_GPL_2_0,
-                               "website", "https://wiki.gnome.org/Apps/Evince",
-                               "comments", _("Evince is a simple document viewer for GNOME"),
+                               "website", "https://github.com/chenkenbio/evince",
+                               "comments", _("Evince Enhanced is a document viewer with tabs and split view, based on GNOME Evince"),
                                "developers", developers,
                                "documenters", documenters,
                                "translator-credits", _("translator-credits"),
@@ -4285,7 +4571,7 @@ ev_window_cmd_view_zoom (GSimpleAction *action,
 
 	ev_document_model_set_sizing_mode (priv->model, EV_SIZING_FREE);
 	ev_document_model_set_scale (priv->model,
-				     zoom * ev_document_misc_get_widget_dpi (GTK_WIDGET (ev_window)) / 72.0);
+				     zoom * ev_document_misc_get_widget_dpi (GTK_WIDGET (ev_window_get_effective_window (ev_window))) / 72.0);
 }
 
 static void
@@ -4298,7 +4584,7 @@ ev_window_cmd_set_default_zoom (GSimpleAction *action,
 
 	ev_document_model_set_sizing_mode (priv->model, EV_SIZING_FREE);
 	ev_document_model_set_scale (priv->model,
-				     1. * ev_document_misc_get_widget_dpi (GTK_WIDGET (ev_window)) / 72.0);
+				     1. * ev_document_misc_get_widget_dpi (GTK_WIDGET (ev_window_get_effective_window (ev_window))) / 72.0);
 }
 
 static void
@@ -4459,24 +4745,33 @@ static void
 ev_window_run_fullscreen (EvWindow *window)
 {
 	EvWindowPrivate *priv = GET_PRIVATE (window);
+	GtkWindow *toplevel = ev_window_get_effective_window (window);
 	gboolean fullscreen_window = TRUE;
 	gboolean maximized = FALSE;
+
+	if (EV_IS_TABBED_WINDOW (toplevel) &&
+	    ev_tabbed_window_is_split (EV_TABBED_WINDOW (toplevel)))
+		return;
 
 	if (EV_WINDOW_IS_PRESENTATION (priv)) {
 		ev_window_stop_presentation (window, FALSE);
 		fullscreen_window = FALSE;
 	}
 
-	if (fullscreen_window && gtk_window_is_fullscreen (GTK_WINDOW (window)))
+	if (fullscreen_window && gtk_window_is_fullscreen (toplevel))
 		return;
 
 	ev_window_update_fullscreen_action (window, TRUE);
+	if (EV_IS_TABBED_WINDOW (toplevel))
+		ev_tabbed_window_set_chrome_visible (EV_TABBED_WINDOW (toplevel), FALSE);
 
-	adw_header_bar_set_show_end_title_buttons (ev_toolbar_get_header_bar (EV_TOOLBAR (priv->toolbar)), FALSE);
+	if (!EV_IS_TABBED_WINDOW (toplevel))
+		adw_header_bar_set_show_end_title_buttons (
+			ev_toolbar_get_header_bar (EV_TOOLBAR (priv->toolbar)), FALSE);
 
 
 	if (fullscreen_window)
-		gtk_window_fullscreen (GTK_WINDOW (window));
+		gtk_window_fullscreen (toplevel);
 	gtk_widget_grab_focus (priv->view);
 
 	if (priv->metadata && !ev_window_is_empty (window)) {
@@ -4491,16 +4786,18 @@ ev_window_stop_fullscreen (EvWindow *window,
 			   gboolean  unfullscreen_window)
 {
 	EvWindowPrivate *priv = GET_PRIVATE (window);
-
-	if (!gtk_window_is_fullscreen (GTK_WINDOW (window)))
-		return;
+	GtkWindow *toplevel = ev_window_get_effective_window (window);
 
 	ev_window_update_fullscreen_action (window, FALSE);
+	if (EV_IS_TABBED_WINDOW (toplevel))
+		ev_tabbed_window_set_chrome_visible (EV_TABBED_WINDOW (toplevel), TRUE);
 
-	adw_header_bar_set_show_end_title_buttons (ev_toolbar_get_header_bar (EV_TOOLBAR (priv->toolbar)), TRUE);
+	if (!EV_IS_TABBED_WINDOW (toplevel))
+		adw_header_bar_set_show_end_title_buttons (
+			ev_toolbar_get_header_bar (EV_TOOLBAR (priv->toolbar)), TRUE);
 
 	if (unfullscreen_window)
-		gtk_window_unfullscreen (GTK_WINDOW (window));
+		gtk_window_unfullscreen (toplevel);
 
 	if (priv->metadata && !ev_window_is_empty (window))
 		ev_metadata_set_boolean (priv->metadata, "fullscreen", FALSE);
@@ -4532,7 +4829,7 @@ ev_window_inhibit_screensaver (EvWindow *window)
 
         priv->presentation_mode_inhibit_id =
                 gtk_application_inhibit (GTK_APPLICATION (g_application_get_default ()),
-                                         GTK_WINDOW (window),
+                                         ev_window_get_effective_window (window),
                                          GTK_APPLICATION_INHIBIT_IDLE,
                                          _("Running in presentation mode"));
 }
@@ -4561,6 +4858,7 @@ static void
 ev_window_run_presentation (EvWindow *window)
 {
 	EvWindowPrivate *priv = GET_PRIVATE (window);
+	GtkWindow *toplevel = ev_window_get_effective_window (window);
 	GAction  *action;
 	GVariant *annot_state;
 	gboolean  fullscreen_window = TRUE;
@@ -4568,6 +4866,10 @@ ev_window_run_presentation (EvWindow *window)
 	guint     rotation;
 	gboolean  inverted_colors;
 	GtkEventController *controller;
+
+	if (EV_IS_TABBED_WINDOW (toplevel) &&
+	    ev_tabbed_window_is_split (EV_TABBED_WINDOW (toplevel)))
+		return;
 
 	if (EV_WINDOW_IS_PRESENTATION (priv))
 		return;
@@ -4585,7 +4887,7 @@ ev_window_run_presentation (EvWindow *window)
 					  annot_state,
 					  window);
 
-	if (gtk_window_is_fullscreen (GTK_WINDOW (window))) {
+	if (gtk_window_is_fullscreen (toplevel)) {
 		ev_window_stop_fullscreen (window, FALSE);
 		fullscreen_window = FALSE;
 	}
@@ -4620,10 +4922,12 @@ ev_window_run_presentation (EvWindow *window)
 
 	gtk_widget_set_visible (priv->hpaned, FALSE);
 	gtk_widget_set_visible (priv->toolbar, FALSE);
+	if (EV_IS_TABBED_WINDOW (toplevel))
+		ev_tabbed_window_set_chrome_visible (EV_TABBED_WINDOW (toplevel), FALSE);
 
 	gtk_widget_grab_focus (priv->presentation_view);
 	if (fullscreen_window)
-		gtk_window_fullscreen (GTK_WINDOW (window));
+		gtk_window_fullscreen (toplevel);
 
 	gtk_widget_set_visible (priv->presentation_view, TRUE);
 
@@ -4654,8 +4958,11 @@ ev_window_stop_presentation (EvWindow *window,
 
 	gtk_widget_set_visible (priv->hpaned, TRUE);
 	gtk_widget_set_visible (priv->toolbar, TRUE);
+	if (EV_IS_TABBED_WINDOW (ev_window_get_effective_window (window)))
+		ev_tabbed_window_set_chrome_visible (
+			EV_TABBED_WINDOW (ev_window_get_effective_window (window)), TRUE);
 	if (unfullscreen_window)
-		gtk_window_unfullscreen (GTK_WINDOW (window));
+		gtk_window_unfullscreen (ev_window_get_effective_window (window));
 
 	gtk_widget_grab_focus (priv->view);
 
@@ -4993,7 +5300,7 @@ ev_window_cmd_escape (GSimpleAction *action,
 		ev_window_close_find_bar (window);
 	else if (EV_WINDOW_IS_PRESENTATION (priv))
 		ev_window_stop_presentation (window, TRUE);
-	else if (gtk_window_is_fullscreen (GTK_WINDOW (window)))
+	else if (gtk_window_is_fullscreen (ev_window_get_effective_window (window)))
 		ev_window_stop_fullscreen (window, TRUE);
 	else {
 		/* Cancel any annotation in progress and untoggle the
@@ -5035,9 +5342,8 @@ ev_window_document_modified_cb (EvDocument *document,
                                 EvWindow   *ev_window)
 {
 	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
-	AdwHeaderBar *header_bar = ev_toolbar_get_header_bar (EV_TOOLBAR (priv->toolbar));
-	AdwWindowTitle *window_title = ADW_WINDOW_TITLE (
-		adw_header_bar_get_title_widget (header_bar));
+	AdwWindowTitle *window_title = ev_toolbar_get_window_title (
+		EV_TOOLBAR (priv->toolbar));
 	const gchar *title = adw_window_title_get_title (window_title);
 	gchar *new_title;
 
@@ -5091,7 +5397,7 @@ zoom_changed_cb (EvDocumentModel *model, GParamSpec *pspec, EvWindow *ev_window)
 		gdouble zoom;
 
 		zoom = ev_document_model_get_scale (model);
-		zoom *= 72.0 / ev_document_misc_get_widget_dpi (GTK_WIDGET (ev_window));
+		zoom *= 72.0 / ev_document_misc_get_widget_dpi (GTK_WIDGET (ev_window_get_effective_window (ev_window)));
 		ev_metadata_set_double (priv->metadata, "zoom", zoom);
 	}
 }
@@ -5301,6 +5607,8 @@ view_menu_link_popup (EvWindow *ev_window,
 	ev_window_set_action_enabled (ev_window, "go-to-link", show_internal);
 
 	ev_window_set_action_enabled (ev_window, "open-link-new-window", show_internal);
+	ev_window_set_action_enabled (ev_window, "open-link-new-tab", show_internal);
+	ev_window_set_action_enabled (ev_window, "open-link-split", show_internal);
 }
 
 static void
@@ -5373,6 +5681,8 @@ view_popup_hide_cb (GtkWidget *popup,
 		ev_document_annotations_can_add_annotation (EV_DOCUMENT_ANNOTATIONS (document));
 
 	ev_window_set_action_enabled (ev_window, "highlight-annotation", can_annotate);
+	ev_window_set_action_enabled (ev_window, "underline-annotation", can_annotate);
+	ev_window_set_action_enabled (ev_window, "strike-out-annotation", can_annotate);
 }
 
 static void
@@ -5416,6 +5726,8 @@ view_menu_popup_cb (EvView   *view,
 		!has_annot && ev_view_has_selection (view);
 
 	ev_window_set_action_enabled (ev_window, "highlight-annotation", can_annotate);
+	ev_window_set_action_enabled (ev_window, "underline-annotation", can_annotate);
+	ev_window_set_action_enabled (ev_window, "strike-out-annotation", can_annotate);
 
 	gtk_widget_translate_coordinates (GTK_WIDGET (view),
 				gtk_widget_get_parent (priv->view_popup),
@@ -5465,6 +5777,13 @@ save_attachment_to_target_file (EvAttachment *attachment,
 {
 	GFile  *save_to = NULL;
 	GError *error = NULL;
+	g_autofree gchar *target_uri = g_file_get_uri (target_file);
+
+	if (!ev_file_is_local_uri (target_uri)) {
+		ev_window_error_message (ev_window, NULL, "%s",
+					 _("Files can only be saved to local locations."));
+		return FALSE;
+	}
 
 	if (is_native) {
 		if (is_dir) {
@@ -5818,7 +6137,70 @@ ev_window_cmd_add_highlight_annotation (GSimpleAction *action,
 {
 	EvWindow *ev_window = user_data;
 
-	ev_window_begin_add_annot (ev_window, EV_ANNOTATION_TYPE_TEXT_MARKUP);
+	ev_window_begin_add_text_markup_annot (ev_window, EV_ANNOTATION_TEXT_MARKUP_HIGHLIGHT);
+}
+
+static void
+ev_window_cmd_change_interaction_mode (GSimpleAction *action,
+				       GVariant      *state,
+				       gpointer       user_data)
+{
+	EvWindow *window = EV_WINDOW (user_data);
+	EvWindowPrivate *priv = GET_PRIVATE (window);
+	EvViewInteractionMode mode;
+	const gchar *name = g_variant_get_string (state, NULL);
+
+	if (g_str_equal (name, "pointer"))
+		mode = EV_VIEW_INTERACTION_MODE_POINTER;
+	else if (g_str_equal (name, "text"))
+		mode = EV_VIEW_INTERACTION_MODE_TEXT;
+	else if (g_str_equal (name, "hand"))
+		mode = EV_VIEW_INTERACTION_MODE_HAND;
+	else
+		return;
+
+	/* Choosing a normal interaction tool is also an explicit way to leave an
+	 * in-progress annotation tool. Keep the contextual toolbar in sync. */
+	ev_window_cancel_add_annot (window);
+	ev_annotations_toolbar_add_annot_finished (
+		EV_ANNOTATIONS_TOOLBAR (priv->annots_toolbar));
+	ev_view_set_interaction_mode (EV_VIEW (priv->view), mode);
+	g_simple_action_set_state (action, state);
+	gtk_widget_grab_focus (priv->view);
+}
+
+static void
+ev_window_cmd_activate_interaction_mode (GSimpleAction *action,
+				         GVariant      *parameter,
+				         gpointer       user_data)
+{
+	(void) user_data;
+
+	/* Stateful string actions do not run their change-state handler when
+	 * activated through a GtkActionable. Route toolbar button activation
+	 * through the same validated path as direct state changes. */
+	if (parameter)
+		g_action_change_state (G_ACTION (action), parameter);
+}
+
+static void
+ev_window_cmd_add_underline_annotation (GSimpleAction *action,
+					GVariant      *state,
+					gpointer       user_data)
+{
+	EvWindow *ev_window = user_data;
+
+	ev_window_begin_add_text_markup_annot (ev_window, EV_ANNOTATION_TEXT_MARKUP_UNDERLINE);
+}
+
+static void
+ev_window_cmd_add_strike_out_annotation (GSimpleAction *action,
+					 GVariant      *state,
+					 gpointer       user_data)
+{
+	EvWindow *ev_window = user_data;
+
+	ev_window_begin_add_text_markup_annot (ev_window, EV_ANNOTATION_TEXT_MARKUP_STRIKE_OUT);
 }
 
 static void
@@ -5828,7 +6210,7 @@ ev_window_cmd_add_annotation (GSimpleAction *action,
 {
 	EvWindow *ev_window = user_data;
 
-	ev_window_begin_add_annot (ev_window, EV_ANNOTATION_TYPE_TEXT);
+	ev_window_begin_add_annot (ev_window, EV_ANNOTATION_TYPE_FREE_TEXT);
 }
 
 static void
@@ -5848,6 +6230,18 @@ ev_window_dispose (GObject *object)
 {
 	EvWindow *window = EV_WINDOW (object);
 	EvWindowPrivate *priv = GET_PRIVATE (window);
+
+	/* A controller can be destroyed independently when its tab closes. */
+	ev_window_uninhibit_screensaver (window);
+
+	if (priv->host_window) {
+		g_clear_signal_handler (&priv->host_maximized_handler, priv->host_window);
+		g_clear_signal_handler (&priv->host_width_handler, priv->host_window);
+		g_clear_signal_handler (&priv->host_height_handler, priv->host_window);
+		g_object_remove_weak_pointer (G_OBJECT (priv->host_window),
+		                              (gpointer *) &priv->host_window);
+		priv->host_window = NULL;
+	}
 
 #ifdef ENABLE_DBUS
 	if (priv->skeleton != NULL) {
@@ -5876,6 +6270,7 @@ ev_window_dispose (GObject *object)
 		g_clear_object (&priv->default_settings);
 	}
 	g_clear_object (&priv->lockdown_settings);
+	g_clear_signal_handler (&priv->modified_handler_id, priv->document);
 	g_clear_object (&priv->document);
 	g_clear_object (&priv->view);
 	g_clear_object (&priv->password_view);
@@ -5995,14 +6390,19 @@ static const GActionEntry actions[] = {
 	{ "escape", ev_window_cmd_escape },
 	{ "toggle-menu", ev_window_cmd_action_menu },
 	{ "caret-navigation", NULL, NULL, "false", ev_window_cmd_view_toggle_caret_navigation },
+	{ "interaction-mode", ev_window_cmd_activate_interaction_mode, "s", "'text'", ev_window_cmd_change_interaction_mode },
 	{ "add-annotation", NULL, NULL, "false", ev_window_cmd_add_annotation },
 	{ "highlight-annotation", ev_window_cmd_add_highlight_annotation },
+	{ "underline-annotation", ev_window_cmd_add_underline_annotation },
+	{ "strike-out-annotation", ev_window_cmd_add_strike_out_annotation },
 	{ "toggle-edit-annots", NULL, NULL, "false", ev_window_cmd_toggle_edit_annots },
 	{ "about", ev_window_cmd_about },
 	{ "help", ev_window_cmd_help },
 	/* Popups specific items */
 	{ "open-link", ev_window_popup_cmd_open_link },
 	{ "open-link-new-window", ev_window_popup_cmd_open_link_new_window },
+	{ "open-link-new-tab", ev_window_popup_cmd_open_link_new_tab },
+	{ "open-link-split", ev_window_popup_cmd_open_link_split },
 	{ "go-to-link", ev_window_popup_cmd_open_link },
 	{ "copy-link-address", ev_window_popup_cmd_copy_link_address },
 	{ "save-image", ev_window_popup_cmd_save_image_as },
@@ -6029,6 +6429,26 @@ activate_link_cb (GObject *object, EvLink *link, EvWindow *window)
 
 	ev_view_handle_link (EV_VIEW (priv->view), link);
 	gtk_widget_grab_focus (priv->view);
+}
+
+static void
+history_activate_link_cb (EvHistory *history, EvLink *link, EvWindow *window)
+{
+	EvWindowPrivate *priv = GET_PRIVATE (window);
+	gboolean allow_links_change_zoom;
+	gboolean exact_view;
+
+	/* History entries describe the complete prior view, including an XYZ
+	 * destination's zoom. Exact synthetic backlinks bypass the ordinary PDF
+	 * link zoom preference; forward visits to real PDF links do not. */
+	allow_links_change_zoom = ev_view_get_allow_links_change_zoom (EV_VIEW (priv->view));
+	exact_view = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (link),
+	                                               "evince-exact-history-view"));
+	if (exact_view)
+		ev_view_set_allow_links_change_zoom (EV_VIEW (priv->view), TRUE);
+	activate_link_cb (G_OBJECT (history), link, window);
+	if (exact_view)
+		ev_view_set_allow_links_change_zoom (EV_VIEW (priv->view), allow_links_change_zoom);
 }
 
 static void
@@ -6068,13 +6488,27 @@ ev_window_begin_add_annot (EvWindow        *window,
 {
 	EvWindowPrivate *priv = GET_PRIVATE (window);
 
-	if (annot_type == EV_ANNOTATION_TYPE_TEXT_MARKUP &&
-	    ev_view_has_selection (EV_VIEW (priv->view))) {
-		ev_view_add_text_markup_annotation_for_selected_text (EV_VIEW (priv->view));
+	if (annot_type == EV_ANNOTATION_TYPE_TEXT_MARKUP) {
+		ev_window_begin_add_text_markup_annot (window, EV_ANNOTATION_TEXT_MARKUP_HIGHLIGHT);
 		return;
 	}
 
 	ev_view_begin_add_annotation (EV_VIEW (priv->view), annot_type);
+}
+
+static void
+ev_window_begin_add_text_markup_annot (EvWindow                     *window,
+				       EvAnnotationTextMarkupType markup_type)
+{
+	EvWindowPrivate *priv = GET_PRIVATE (window);
+
+	if (ev_view_has_selection (EV_VIEW (priv->view))) {
+		ev_view_add_text_markup_annotation_for_selected_text_of_type (EV_VIEW (priv->view),
+									      markup_type);
+		return;
+	}
+
+	ev_view_begin_add_text_markup_annotation (EV_VIEW (priv->view), markup_type);
 }
 
 static void
@@ -6087,6 +6521,15 @@ view_annot_added (EvView       *view,
 	ev_sidebar_annotations_annot_added (EV_SIDEBAR_ANNOTATIONS (priv->sidebar_annots),
 					    annot);
 	ev_annotations_toolbar_add_annot_finished (EV_ANNOTATIONS_TOOLBAR (priv->annots_toolbar));
+}
+
+static void
+view_annot_activated (EvView       *view,
+		      EvAnnotation *annot,
+		      EvWindow     *window)
+{
+	if (EV_IS_ANNOTATION_TEXT_MARKUP (annot))
+		ev_window_show_annot_properties (window, annot);
 }
 
 static void
@@ -6155,10 +6598,11 @@ window_maximized_changed (GObject    *object,
 			    GParamSpec *pspec,
 			    EvWindow   *ev_window)
 {
-	GtkWindow *window = GTK_WINDOW (ev_window);
+	GtkWindow *window = ev_window_get_effective_window (ev_window);
 	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
 
-	if (!gtk_window_is_fullscreen (window)
+	if (ev_window_is_active_host_tab (ev_window)
+		&& !gtk_window_is_fullscreen (window)
 		&& !ev_window_is_empty (ev_window)
 		&& priv->metadata)
 		ev_metadata_set_boolean (priv->metadata, "window_maximized",
@@ -6176,13 +6620,15 @@ window_size_changed_cb (GObject		*object,
 
 	if (!priv->metadata)
 		return;
+	if (!ev_window_is_active_host_tab (window))
+		return;
 
-	if (!gtk_window_is_fullscreen (GTK_WINDOW (window)) &&
-	    !gtk_window_is_maximized (GTK_WINDOW (window))) {
+	if (!gtk_window_is_fullscreen (ev_window_get_effective_window (window)) &&
+	    !gtk_window_is_maximized (ev_window_get_effective_window (window))) {
 		if (priv->document) {
 			ev_document_get_max_page_size (priv->document,
 						       &document_width, &document_height);
-			gtk_window_get_default_size (GTK_WINDOW (window), &window_width, &window_height);
+			gtk_window_get_default_size (ev_window_get_effective_window (window), &window_width, &window_height);
 			g_settings_set (priv->default_settings, "window-ratio", "(dd)",
 					(double)window_width / document_width,
 					(double)window_height / document_height);
@@ -6200,7 +6646,9 @@ get_uri (const char *filename, EvWindow *window)
 	gchar *ret;
 
 	if (g_path_is_absolute (filename)) {
-		ret =  g_strdup (filename);
+		ret = g_filename_to_uri (filename, NULL, NULL);
+		if (!ret)
+			ret = g_strdup (filename);
 	} else {
 		GFile *base_file, *file;
 		gchar *dir;
@@ -6224,6 +6672,9 @@ file_is_pdf (const char *uri)
 	GFile *file;
 	GFileInfo *file_info;
 	gboolean ret = FALSE;
+
+	if (!ev_file_is_local_uri (uri))
+		return FALSE;
 
 	file = g_file_new_for_uri (uri);
 	file_info = g_file_query_info (file,
@@ -6364,15 +6815,20 @@ static void
 do_action_named (EvWindow *window, EvLinkAction *action)
 {
 	const gchar *name = ev_link_action_get_name (action);
+	EvWindowPrivate *priv = GET_PRIVATE (window);
+
+	if (!name)
+		return;
 
 	if (g_ascii_strcasecmp (name, "FirstPage") == 0) {
-		g_action_group_activate_action (G_ACTION_GROUP (window), "go-first-page", NULL);
+		ev_document_model_set_page (priv->model, 0);
 	} else if (g_ascii_strcasecmp (name, "PrevPage") == 0) {
 		g_action_group_activate_action (G_ACTION_GROUP (window), "go-previous-page", NULL);
 	} else if (g_ascii_strcasecmp (name, "NextPage") == 0) {
 		g_action_group_activate_action (G_ACTION_GROUP (window), "go-next-page", NULL);
 	} else if (g_ascii_strcasecmp (name, "LastPage") == 0) {
-		g_action_group_activate_action (G_ACTION_GROUP (window), "go-last-page", NULL);
+		ev_document_model_set_page (priv->model,
+					    ev_document_get_n_pages (priv->document) - 1);
 	} else if (g_ascii_strcasecmp (name, "GoToPage") == 0) {
 		g_action_group_activate_action (G_ACTION_GROUP (window), "select-page", NULL);
 	} else if (g_ascii_strcasecmp (name, "Find") == 0) {
@@ -6471,6 +6927,60 @@ ev_window_popup_cmd_open_link_new_window (GSimpleAction *action,
 }
 
 static void
+ev_window_popup_cmd_open_link_new_tab (GSimpleAction *action,
+				       GVariant      *parameter,
+				       gpointer       user_data)
+{
+	EvLinkAction *ev_action;
+	EvLinkDest   *dest;
+	EvWindow     *window = user_data;
+	EvWindowPrivate *priv = GET_PRIVATE (window);
+	GtkWindow    *host;
+
+	ev_action = ev_link_get_action (priv->link);
+	if (!ev_action)
+		return;
+
+	dest = ev_link_action_get_dest (ev_action);
+	if (!dest)
+		return;
+
+	host = ev_window_get_effective_window (window);
+	if (EV_IS_TABBED_WINDOW (host))
+		ev_tabbed_window_open_copy_in_new_tab (EV_TABBED_WINDOW (host),
+						       window, dest);
+	else
+		ev_window_open_copy_at_dest (window, dest);
+}
+
+static void
+ev_window_popup_cmd_open_link_split (GSimpleAction *action,
+				     GVariant      *parameter,
+				     gpointer       user_data)
+{
+	EvLinkAction *ev_action;
+	EvLinkDest   *dest;
+	EvWindow     *window = user_data;
+	EvWindowPrivate *priv = GET_PRIVATE (window);
+	GtkWindow    *host;
+
+	ev_action = ev_link_get_action (priv->link);
+	if (!ev_action)
+		return;
+
+	dest = ev_link_action_get_dest (ev_action);
+	if (!dest)
+		return;
+
+	host = ev_window_get_effective_window (window);
+	if (EV_IS_TABBED_WINDOW (host))
+		ev_tabbed_window_open_copy_in_split (EV_TABBED_WINDOW (host),
+						     window, dest);
+	else
+		ev_window_open_copy_at_dest (window, dest);
+}
+
+static void
 ev_window_popup_cmd_copy_link_address (GSimpleAction *action,
 				       GVariant      *parameter,
 				       gpointer       user_data)
@@ -6539,6 +7049,14 @@ image_save_dialog_response_cb (GtkFileChooserNative *fc,
 
 	file = gtk_file_chooser_get_file (GTK_FILE_CHOOSER (fc));
 	uri = g_file_get_uri (file);
+	if (!ev_file_is_local_uri (uri)) {
+		ev_window_error_message (ev_window, NULL, "%s",
+					 _("Files can only be saved to local locations."));
+		g_free (uri);
+		g_object_unref (file);
+		g_object_unref (fc);
+		return;
+	}
 	filter = gtk_file_chooser_get_filter (GTK_FILE_CHOOSER (fc));
 	format = g_object_get_data (G_OBJECT (filter), "pixbuf-format");
 
@@ -6628,7 +7146,7 @@ ev_window_popup_cmd_save_image_as (GSimpleAction *action,
 		return;
 
 	fc = gtk_file_chooser_native_new (_("Save Image"),
-					  GTK_WINDOW (window),
+					  ev_window_get_effective_window (window),
 					  GTK_FILE_CHOOSER_ACTION_SAVE,
 					  _("_Save"),
 					  _("_Cancel"));
@@ -6684,10 +7202,15 @@ ev_window_popup_cmd_annot_properties_response_cb (GtkDialog	*self,
 	gdouble                       opacity;
 	const gchar                  *author;
 	gboolean                      popup_is_open;
-	EvAnnotation                 *annot = priv->annot;
+	EvAnnotation                 *annot =
+		ev_annotation_properties_dialog_get_annotation (dialog);
 	EvAnnotationsSaveMask         mask = EV_ANNOTATIONS_SAVE_NONE;
 
 	if (response_id != GTK_RESPONSE_APPLY) {
+		gtk_window_destroy (GTK_WINDOW (dialog));
+		return;
+	}
+	if (!annot) {
 		gtk_window_destroy (GTK_WINDOW (dialog));
 		return;
 	}
@@ -6705,9 +7228,11 @@ ev_window_popup_cmd_annot_properties_response_cb (GtkDialog	*self,
 	if (ev_annotation_markup_set_opacity (EV_ANNOTATION_MARKUP (annot), opacity))
 		mask |= EV_ANNOTATIONS_SAVE_OPACITY;
 
-	popup_is_open = ev_annotation_properties_dialog_get_popup_is_open (dialog);
-	if (ev_annotation_markup_set_popup_is_open (EV_ANNOTATION_MARKUP (annot), popup_is_open))
-		mask |= EV_ANNOTATIONS_SAVE_POPUP_IS_OPEN;
+	if (!EV_IS_ANNOTATION_FREE_TEXT (annot)) {
+		popup_is_open = ev_annotation_properties_dialog_get_popup_is_open (dialog);
+		if (ev_annotation_markup_set_popup_is_open (EV_ANNOTATION_MARKUP (annot), popup_is_open))
+			mask |= EV_ANNOTATIONS_SAVE_POPUP_IS_OPEN;
+	}
 
 	if (EV_IS_ANNOTATION_TEXT (annot)) {
 		EvAnnotationTextIcon icon;
@@ -6725,11 +7250,24 @@ ev_window_popup_cmd_annot_properties_response_cb (GtkDialog	*self,
 			mask |= EV_ANNOTATIONS_SAVE_TEXT_MARKUP_TYPE;
 	}
 
+	if (EV_IS_ANNOTATION_FREE_TEXT (annot)) {
+		EvAnnotationFreeText *free_text = EV_ANNOTATION_FREE_TEXT (annot);
+		g_autofree gchar *font_family =
+			ev_annotation_properties_dialog_dup_free_text_font_family (dialog);
+		gdouble font_size =
+			ev_annotation_properties_dialog_get_free_text_font_size (dialog);
+
+		if (ev_annotation_free_text_set_font_family (free_text, font_family))
+			mask |= EV_ANNOTATIONS_SAVE_FREE_TEXT_FONT;
+		if (ev_annotation_free_text_set_font_size (free_text, font_size))
+			mask |= EV_ANNOTATIONS_SAVE_FREE_TEXT_FONT;
+	}
+
 	if (mask != EV_ANNOTATIONS_SAVE_NONE) {
 		ev_document_doc_mutex_lock ();
 		ev_document_annotations_save_annotation (EV_DOCUMENT_ANNOTATIONS (priv->document),
-							 priv->annot,
-							 mask);
+								 annot,
+								 mask);
 		ev_document_doc_mutex_unlock ();
 
 		/* FIXME: update annot region only */
@@ -6742,26 +7280,34 @@ ev_window_popup_cmd_annot_properties_response_cb (GtkDialog	*self,
 }
 
 static void
-ev_window_popup_cmd_annot_properties (GSimpleAction *action,
-				      GVariant      *parameter,
-				      gpointer       user_data)
+ev_window_show_annot_properties (EvWindow     *window,
+			         EvAnnotation *annot)
 {
-	EvWindow                     *window = user_data;
-	EvWindowPrivate              *priv = GET_PRIVATE (window);
 	EvAnnotationPropertiesDialog *dialog;
-	EvAnnotation                 *annot = priv->annot;
 
-	if (!annot)
+	if (!EV_IS_ANNOTATION_MARKUP (annot))
 		return;
 
-	dialog = EV_ANNOTATION_PROPERTIES_DIALOG (ev_annotation_properties_dialog_new_with_annotation (priv->annot));
-	gtk_window_set_transient_for (GTK_WINDOW (dialog), GTK_WINDOW (window));
+	dialog = EV_ANNOTATION_PROPERTIES_DIALOG (
+		ev_annotation_properties_dialog_new_with_annotation (annot));
+	gtk_window_set_transient_for (GTK_WINDOW (dialog), ev_window_get_effective_window (window));
 	gtk_window_set_modal (GTK_WINDOW (dialog), TRUE);
 
 	g_signal_connect (dialog, "response",
 				G_CALLBACK (ev_window_popup_cmd_annot_properties_response_cb),
 				window);
 	gtk_widget_set_visible (GTK_WIDGET (dialog), TRUE);
+}
+
+static void
+ev_window_popup_cmd_annot_properties (GSimpleAction *action,
+				      GVariant      *parameter,
+				      gpointer       user_data)
+{
+	EvWindow *window = user_data;
+	EvWindowPrivate *priv = GET_PRIVATE (window);
+
+	ev_window_show_annot_properties (window, priv->annot);
 }
 
 static void
@@ -6869,7 +7415,7 @@ ev_window_popup_cmd_save_attachment_as (GSimpleAction *action,
 
 	fc = gtk_file_chooser_native_new (
 		_("Save Attachment"),
-		GTK_WINDOW (window),
+		ev_window_get_effective_window (window),
 		attachment ? GTK_FILE_CHOOSER_ACTION_SAVE : GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER,
 		_("_Save"),
 		_("_Cancel"));
@@ -6970,11 +7516,14 @@ handle_sync_view_cb (EvEvinceWindow        *object,
 
 	if (priv->document && ev_document_has_synctex (priv->document)) {
 		EvSourceLink link;
+		GtkWindow *host = ev_window_get_effective_window (window);
 
 		link.filename = (char *) source_file;
 		g_variant_get (source_point, "(ii)", &link.line, &link.col);
 		ev_view_highlight_forward_search (EV_VIEW (priv->view), &link);
-		gtk_window_present (GTK_WINDOW (window));
+		if (EV_IS_TABBED_WINDOW (host))
+			ev_tabbed_window_focus_controller (EV_TABBED_WINDOW (host), window);
+		gtk_window_present (host);
 	}
 
 	ev_evince_window_complete_sync_view (object, invocation);
@@ -7017,6 +7566,7 @@ ev_window_init (EvWindow *ev_window)
 	g_type_ensure (EV_TYPE_SIDEBAR_ANNOTATIONS);
 	g_type_ensure (EV_TYPE_ANNOTATIONS_TOOLBAR);
 	gtk_widget_init_template (GTK_WIDGET (ev_window));
+	g_object_set_data (G_OBJECT (priv->toolbar), "ev-window-controller", ev_window);
 
 #ifdef ENABLE_DBUS
 	connection = g_application_get_dbus_connection (g_application_get_default ());
@@ -7050,7 +7600,7 @@ ev_window_init (EvWindow *ev_window)
 	priv->history = ev_history_new (priv->model);
 
 	g_signal_connect (priv->history, "activate-link",
-			  G_CALLBACK (activate_link_cb),
+			  G_CALLBACK (history_activate_link_cb),
 			  ev_window);
         g_signal_connect (priv->history, "changed",
                           G_CALLBACK (history_changed_cb),
@@ -7115,6 +7665,9 @@ ev_window_init (EvWindow *ev_window)
 	g_signal_connect_object (priv->view, "annot-added",
 				 G_CALLBACK (view_annot_added),
 				 ev_window, 0);
+	g_signal_connect_object (priv->view, "annot-activated",
+				 G_CALLBACK (view_annot_activated),
+				 ev_window, 0);
 	g_signal_connect_object (priv->view, "annot-cancel-add",
 				 G_CALLBACK (view_annot_cancel_add),
 				 ev_window, 0);
@@ -7162,6 +7715,21 @@ ev_window_class_init (EvWindowClass *ev_window_class)
 
 	g_object_class->dispose = ev_window_dispose;
 
+	window_signals[CLOSE_REQUESTED] =
+		g_signal_new ("close-requested",
+		              G_TYPE_FROM_CLASS (ev_window_class),
+		              G_SIGNAL_RUN_LAST,
+		              0,
+		              NULL, NULL, NULL,
+		              G_TYPE_NONE, 0);
+	window_signals[CLOSE_CANCELLED] =
+		g_signal_new ("close-cancelled",
+		              G_TYPE_FROM_CLASS (ev_window_class),
+		              G_SIGNAL_RUN_LAST,
+		              0,
+		              NULL, NULL, NULL,
+		              G_TYPE_NONE, 0);
+
 	nautilus_sendto = g_find_program_in_path ("nautilus-sendto");
 
 	gtk_widget_class_set_template_from_resource (widget_class,
@@ -7197,6 +7765,7 @@ ev_window_class_init (EvWindowClass *ev_window_class)
 	gtk_widget_class_bind_template_callback (widget_class, find_sidebar_result_activated_cb);
 	gtk_widget_class_bind_template_callback (widget_class, activate_link_cb);
 	gtk_widget_class_bind_template_callback (widget_class, ev_window_begin_add_annot);
+	gtk_widget_class_bind_template_callback (widget_class, ev_window_begin_add_text_markup_annot);
 	gtk_widget_class_bind_template_callback (widget_class, ev_window_cancel_add_annot);
 	gtk_widget_class_bind_template_callback (widget_class, window_maximized_changed);
 	gtk_widget_class_bind_template_callback (widget_class, window_size_changed_cb);
@@ -7257,6 +7826,186 @@ ev_window_new (void)
 			     NULL);
 }
 
+GtkWidget *
+ev_window_detach_toolbar (EvWindow *ev_window)
+{
+	EvWindowPrivate *priv;
+
+	g_return_val_if_fail (EV_IS_WINDOW (ev_window), NULL);
+	priv = GET_PRIVATE (ev_window);
+
+	if (!priv->toolbar || gtk_widget_get_parent (priv->toolbar) != priv->main_box)
+		return NULL;
+
+	g_object_ref (priv->toolbar);
+	gtk_box_remove (GTK_BOX (priv->main_box), priv->toolbar);
+
+	return priv->toolbar;
+}
+
+GtkWidget *
+ev_window_detach_content (EvWindow *ev_window)
+{
+	EvWindowPrivate *priv;
+
+	g_return_val_if_fail (EV_IS_WINDOW (ev_window), NULL);
+	priv = GET_PRIVATE (ev_window);
+
+	if (!priv->main_box ||
+	    adw_application_window_get_content (ADW_APPLICATION_WINDOW (ev_window)) != priv->main_box)
+		return NULL;
+
+	g_object_ref (priv->main_box);
+	adw_application_window_set_content (ADW_APPLICATION_WINDOW (ev_window), NULL);
+
+	return priv->main_box;
+}
+
+void
+ev_window_set_host_window (EvWindow  *ev_window,
+			   GtkWindow *host_window)
+{
+	EvWindowPrivate *priv;
+	GtkShortcutsWindow *help_overlay;
+
+	g_return_if_fail (EV_IS_WINDOW (ev_window));
+	g_return_if_fail (host_window == NULL || GTK_IS_WINDOW (host_window));
+
+	priv = GET_PRIVATE (ev_window);
+	if (priv->host_window == host_window)
+		return;
+
+	/* GtkApplicationWindow owns the built-in show-help-overlay action. Keep
+	 * that controller-owned overlay attached to the visible tab host rather
+	 * than the hidden EvWindow toplevel. */
+	help_overlay = gtk_application_window_get_help_overlay (
+		GTK_APPLICATION_WINDOW (ev_window));
+	if (help_overlay)
+		gtk_window_set_transient_for (GTK_WINDOW (help_overlay),
+		                              host_window ? host_window : GTK_WINDOW (ev_window));
+
+	if (priv->host_window) {
+		g_clear_signal_handler (&priv->host_maximized_handler, priv->host_window);
+		g_clear_signal_handler (&priv->host_width_handler, priv->host_window);
+		g_clear_signal_handler (&priv->host_height_handler, priv->host_window);
+		g_object_remove_weak_pointer (G_OBJECT (priv->host_window),
+		                              (gpointer *) &priv->host_window);
+	}
+
+	priv->host_window = host_window;
+	if (priv->host_window) {
+		g_object_add_weak_pointer (G_OBJECT (priv->host_window),
+		                           (gpointer *) &priv->host_window);
+		/* A controller must not be counted as a physical application window. */
+		gtk_window_set_application (GTK_WINDOW (ev_window), NULL);
+		priv->host_maximized_handler =
+			g_signal_connect (priv->host_window, "notify::maximized",
+			                  G_CALLBACK (window_maximized_changed), ev_window);
+		priv->host_width_handler =
+			g_signal_connect (priv->host_window, "notify::default-width",
+			                  G_CALLBACK (window_size_changed_cb), ev_window);
+		priv->host_height_handler =
+			g_signal_connect (priv->host_window, "notify::default-height",
+			                  G_CALLBACK (window_size_changed_cb), ev_window);
+	}
+}
+
+GtkWindow *
+ev_window_get_host_window (EvWindow *ev_window)
+{
+	g_return_val_if_fail (EV_IS_WINDOW (ev_window), NULL);
+
+	return ev_window_get_effective_window (ev_window);
+}
+
+EvWindow *
+ev_window_get_controller_from_widget (GtkWidget *widget)
+{
+	g_return_val_if_fail (GTK_IS_WIDGET (widget), NULL);
+
+	for (GtkWidget *ancestor = widget; ancestor;
+	     ancestor = gtk_widget_get_parent (ancestor)) {
+		EvWindow *controller;
+
+		if (EV_IS_WINDOW (ancestor))
+			return EV_WINDOW (ancestor);
+
+		controller = g_object_get_data (G_OBJECT (ancestor),
+		                                "ev-window-controller");
+		if (EV_IS_WINDOW (controller))
+			return controller;
+	}
+
+	return NULL;
+}
+
+gboolean
+ev_window_request_close (EvWindow *ev_window)
+{
+	g_return_val_if_fail (EV_IS_WINDOW (ev_window), FALSE);
+
+	if (!ev_window_close (ev_window))
+		return FALSE;
+
+	ev_window_finish_close (ev_window);
+
+	return TRUE;
+}
+
+void
+ev_window_leave_host_mode (EvWindow *ev_window,
+	                   gboolean  preserve_metadata)
+{
+	EvWindowPrivate *priv;
+	GAction *fullscreen_action;
+	g_autoptr(GVariant) fullscreen_state = NULL;
+	gboolean had_fullscreen_metadata = FALSE;
+	gboolean had_presentation_metadata = FALSE;
+	gboolean fullscreen_metadata = FALSE;
+	gboolean presentation_metadata = FALSE;
+
+	g_return_if_fail (EV_IS_WINDOW (ev_window));
+	priv = GET_PRIVATE (ev_window);
+	if (preserve_metadata && priv->metadata) {
+		had_fullscreen_metadata = ev_metadata_get_boolean (priv->metadata,
+		                                                    "fullscreen",
+		                                                    &fullscreen_metadata);
+		had_presentation_metadata = ev_metadata_get_boolean (priv->metadata,
+		                                                      "presentation",
+		                                                      &presentation_metadata);
+	}
+
+	if (EV_WINDOW_IS_PRESENTATION (priv))
+		ev_window_stop_presentation (ev_window, TRUE);
+
+	fullscreen_action = g_action_map_lookup_action (G_ACTION_MAP (ev_window),
+	                                                "fullscreen");
+	if (fullscreen_action)
+		fullscreen_state = g_action_get_state (fullscreen_action);
+	if (fullscreen_state && g_variant_get_boolean (fullscreen_state))
+		ev_window_stop_fullscreen (ev_window, TRUE);
+
+	/* Also cover disposal while a presentation focus transition is pending. */
+	ev_window_uninhibit_screensaver (ev_window);
+
+	if (preserve_metadata && priv->metadata) {
+		if (had_fullscreen_metadata)
+			ev_metadata_set_boolean (priv->metadata, "fullscreen",
+			                         fullscreen_metadata);
+		if (had_presentation_metadata)
+			ev_metadata_set_boolean (priv->metadata, "presentation",
+			                         presentation_metadata);
+	}
+}
+
+const char *
+ev_window_get_title (EvWindow *ev_window)
+{
+	g_return_val_if_fail (EV_IS_WINDOW (ev_window), NULL);
+
+	return gtk_window_get_title (GTK_WINDOW (ev_window));
+}
+
 const gchar *
 ev_window_get_dbus_object_path (EvWindow *ev_window)
 {
@@ -7287,6 +8036,18 @@ ev_window_get_toolbar (EvWindow *ev_window)
 	priv = GET_PRIVATE (ev_window);
 
 	return ev_toolbar_get_header_bar (EV_TOOLBAR (priv->toolbar));
+}
+
+AdwWindowTitle *
+ev_window_get_title_widget (EvWindow *ev_window)
+{
+	EvWindowPrivate *priv;
+
+	g_return_val_if_fail (EV_IS_WINDOW (ev_window), NULL);
+
+	priv = GET_PRIVATE (ev_window);
+
+	return ev_toolbar_get_window_title (EV_TOOLBAR (priv->toolbar));
 }
 
 void

@@ -163,8 +163,11 @@ grid_view_item_activated_cb (GtkGridView  *gridview,
 
 	g_object_get (recent_item, "uri", &uri, NULL);
 
-	if (!uri)
+	if (!ev_file_is_local_uri (uri)) {
+		g_free (uri);
+		g_object_unref (recent_item);
 		return;
+	}
 
         g_signal_emit (ev_recent_view, signals[ITEM_ACTIVATED], 0, uri);
         g_free (uri);
@@ -561,6 +564,11 @@ ev_recent_view_get_document_info (EvRecentView  *ev_recent_view,
         GFile                    *file;
         GetDocumentInfoAsyncData *data;
 
+	/* Reject non-local recent entries before constructing a GFile or starting
+	 * any metadata/thumbnail work. */
+	if (!ev_file_is_local_uri (uri))
+		return NULL;
+
         data = g_slice_new0 (GetDocumentInfoAsyncData);
         data->ev_recent_view = g_object_ref (ev_recent_view);
         data->uri = g_strdup (uri);
@@ -607,10 +615,13 @@ ev_recent_view_refresh (EvRecentView *ev_recent_view)
                 if (!gtk_recent_info_has_application (info, evince))
                         continue;
 
+		uri = gtk_recent_info_get_uri (info);
+		if (!ev_file_is_local_uri (uri))
+			continue;
+
                 if (gtk_recent_info_is_local (info) && !gtk_recent_info_exists (info))
                         continue;
 
-                uri = gtk_recent_info_get_uri (info);
 		uri_display = gtk_recent_info_get_uri_display (info);
                 icon = gtk_recent_info_get_gicon (info);
 

@@ -184,7 +184,7 @@ ev_previewer_window_do_print (EvPreviewerWindow *window)
 
 	job = gtk_print_job_new (window->print_job_title ?
 				 window->print_job_title :
-				 (window->source_file ? window->source_file : _("Evince Document Viewer")),
+				 (window->source_file ? window->source_file : _("Evince Enhanced Document Viewer")),
 				 window->printer,
 				 window->print_settings,
 				 window->print_page_setup);
@@ -478,7 +478,7 @@ ev_previewer_window_set_print_settings_take_file (EvPreviewerWindow *window,
         if (!rv) {
                 window->print_settings = gtk_print_settings_new ();
                 window->print_page_setup = gtk_page_setup_new ();
-                window->print_job_title = g_strdup (_("Evince"));
+                window->print_job_title = g_strdup (_("Evince Enhanced"));
                 return FALSE;
         }
 
@@ -500,7 +500,7 @@ ev_previewer_window_set_print_settings_take_file (EvPreviewerWindow *window,
                 gtk_window_set_title (GTK_WINDOW (window), job_name);
         } else {
                 g_free (job_name);
-                window->print_job_title = g_strdup (_("Evince Document Viewer"));
+                window->print_job_title = g_strdup (_("Evince Enhanced Document Viewer"));
         }
 
         g_key_file_free (key_file);

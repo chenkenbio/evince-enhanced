@@ -52,6 +52,7 @@ static guint signals[N_SIGNALS] = { 0 };
 struct _EvSidebarBookmarksPrivate {
         EvDocumentModel *model;
         EvBookmarks     *bookmarks;
+	gulong           bookmarks_changed_handler_id;
 
         GtkWidget       *tree_view;
         GtkWidget       *del_button;
@@ -402,6 +403,8 @@ ev_sidebar_bookmarks_dispose (GObject *object)
         EvSidebarBookmarksPrivate *priv = GET_PRIVATE (sidebar_bookmarks);
 
 	g_clear_object (&priv->model);
+	g_clear_signal_handler (&priv->bookmarks_changed_handler_id,
+	                        priv->bookmarks);
 	g_clear_object (&priv->bookmarks);
 
         G_OBJECT_CLASS (ev_sidebar_bookmarks_parent_class)->dispose (object);
@@ -514,12 +517,13 @@ ev_sidebar_bookmarks_set_bookmarks (EvSidebarBookmarks *sidebar_bookmarks,
         if (priv->bookmarks == bookmarks)
                 return;
 
-        if (priv->bookmarks)
-                g_object_unref (priv->bookmarks);
-        priv->bookmarks = g_object_ref (bookmarks);
-        g_signal_connect (priv->bookmarks, "changed",
-                          G_CALLBACK (ev_sidebar_bookmarks_changed),
-                          sidebar_bookmarks);
+	g_clear_signal_handler (&priv->bookmarks_changed_handler_id,
+	                        priv->bookmarks);
+	g_set_object (&priv->bookmarks, bookmarks);
+	priv->bookmarks_changed_handler_id =
+		g_signal_connect (priv->bookmarks, "changed",
+		                  G_CALLBACK (ev_sidebar_bookmarks_changed),
+		                  sidebar_bookmarks);
 
         gtk_widget_set_sensitive (priv->add_button, TRUE);
         ev_sidebar_bookmarks_update (sidebar_bookmarks);

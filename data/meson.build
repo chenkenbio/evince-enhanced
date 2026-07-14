@@ -2,8 +2,8 @@ subdir('icons')
 
 # Desktop files
 desktop_in = configure_file(
-  input: 'org.gnome.Evince.desktop.in.in',
-  output: 'org.gnome.Evince.desktop.in',
+  input: 'io.github.chenkenbio.EvinceEnhanced.desktop.in.in',
+  output: 'io.github.chenkenbio.EvinceEnhanced.desktop.in',
   configuration: mime_types_conf,
 )
 i18n.merge_file(
@@ -17,7 +17,7 @@ i18n.merge_file(
 
 i18n.merge_file(
   type: 'desktop',
-  input: 'org.gnome.Evince-previewer.desktop.in',
+  input: 'io.github.chenkenbio.EvinceEnhanced-previewer.desktop.in',
   output: '@0@-previewer.desktop'.format(application_id),
   po_dir: po_dir,
   install: true,
@@ -31,7 +31,7 @@ if enable_dbus
   service_conf.set('application_id', application_id)
 
   configure_file(
-      input: 'org.gnome.Evince.Daemon.service.in',
+      input: 'io.github.chenkenbio.EvinceEnhanced.Daemon.service.in',
       output: '@0@.Daemon.service'.format(application_id),
       configuration: service_conf,
       install: true,
@@ -40,7 +40,7 @@ if enable_dbus
 
   if install_systemd_user_unit_dir
     configure_file(
-      input: 'org.gnome.Evince.service.in',
+      input: 'io.github.chenkenbio.EvinceEnhanced.service.in',
       output: '@0@.service'.format(application_id),
       configuration: service_conf,
       install: true,
@@ -49,7 +49,7 @@ if enable_dbus
 endif
 
 # GSettings schema
-gschema_file = 'org.gnome.Evince.gschema.xml'
+gschema_file = 'io.github.chenkenbio.EvinceEnhanced.gschema.xml'
 install_data(
   gschema_file,
   install_dir: join_paths(ev_datadir, 'glib-2.0', 'schemas'),
@@ -73,8 +73,8 @@ endforeach
 metainfo_config = configuration_data()
 metainfo_config.set('app_id', application_id)
 metainfo_file_in = configure_file(
-          input: 'org.gnome.Evince.metainfo.xml.in.in',
-         output: 'org.gnome.Evince.metainfo.xml.in',
+          input: 'io.github.chenkenbio.EvinceEnhanced.metainfo.xml.in.in',
+         output: 'io.github.chenkenbio.EvinceEnhanced.metainfo.xml.in',
   configuration: metainfo_config,
 )
 metainfo_file = i18n.merge_file(

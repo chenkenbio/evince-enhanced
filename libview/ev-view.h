@@ -32,6 +32,21 @@
 
 G_BEGIN_DECLS
 
+/**
+ * EvViewInteractionMode:
+ * @EV_VIEW_INTERACTION_MODE_POINTER: activate links, forms, and annotations
+ *   without beginning a text selection
+ * @EV_VIEW_INTERACTION_MODE_TEXT: select document text with the primary button
+ * @EV_VIEW_INTERACTION_MODE_HAND: pan the document with the primary button
+ *
+ * Controls how the primary pointer button interacts with the document view.
+ */
+typedef enum {
+	EV_VIEW_INTERACTION_MODE_POINTER,
+	EV_VIEW_INTERACTION_MODE_TEXT,
+	EV_VIEW_INTERACTION_MODE_HAND
+} EvViewInteractionMode;
+
 #define EV_TYPE_VIEW            (ev_view_get_type ())
 EV_PUBLIC
 G_DECLARE_DERIVABLE_TYPE (EvView, ev_view, EV, VIEW, GtkWidget)
@@ -111,6 +126,12 @@ EV_PUBLIC
 void           ev_view_hide_cursor        (EvView         *view);
 EV_PUBLIC
 void           ev_view_show_cursor        (EvView         *view);
+EV_PUBLIC
+void           ev_view_set_interaction_mode (EvView                *view,
+					       EvViewInteractionMode  mode);
+EV_PUBLIC
+EvViewInteractionMode
+               ev_view_get_interaction_mode (EvView                *view);
 
 /* Navigation */
 EV_PUBLIC
@@ -145,12 +166,29 @@ EV_PUBLIC
 void           ev_view_begin_add_annotation  (EvView          *view,
 					      EvAnnotationType annot_type);
 EV_PUBLIC
+void           ev_view_begin_add_text_markup_annotation (EvView                     *view,
+							 EvAnnotationTextMarkupType markup_type);
+EV_PUBLIC
 void           ev_view_cancel_add_annotation (EvView          *view);
+EV_PUBLIC
+void           ev_view_commit_pending_annotation_edit (EvView *view);
 EV_PUBLIC
 void           ev_view_remove_annotation     (EvView          *view,
 					      EvAnnotation    *annot);
 EV_PUBLIC
 gboolean       ev_view_add_text_markup_annotation_for_selected_text (EvView  *view);
+EV_PUBLIC
+gboolean       ev_view_add_text_markup_annotation_for_selected_text_of_type (EvView                     *view,
+									     EvAnnotationTextMarkupType markup_type);
+EV_PUBLIC
+void           ev_view_set_text_markup_annotation_color (EvView                     *view,
+								  EvAnnotationTextMarkupType markup_type,
+								  const GdkRGBA              *color);
+EV_PUBLIC
+void           ev_view_set_free_text_annotation_style (EvView         *view,
+							 const GdkRGBA *color,
+							 const gchar   *font_family,
+							 gdouble        font_size);
 EV_PUBLIC
 void           ev_view_set_enable_spellchecking (EvView *view,
                                                  gboolean spellcheck);

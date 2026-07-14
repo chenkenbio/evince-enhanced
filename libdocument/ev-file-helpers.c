@@ -261,9 +261,15 @@ ev_tmp_file_unlink (GFile *file)
 {
 	gboolean res;
 	GError  *error = NULL;
+	g_autofree char *file_uri = NULL;
 
 	if (!file)
 		return;
+	file_uri = g_file_get_uri (file);
+	if (!ev_file_is_local_uri (file_uri)) {
+		g_warning ("Attempting to delete non-native file");
+		return;
+	}
 
 	res = g_file_delete (file, NULL, &error);
 	if (!res) {
@@ -284,13 +290,12 @@ ev_tmp_uri_unlink (const gchar *uri)
 	if (!uri)
 		return;
 
-	file = g_file_new_for_uri (uri);
-	if (!g_file_is_native (file)) {
+	if (!ev_file_is_local_uri (uri)) {
 		g_warning ("Attempting to delete non native uri: %s\n", uri);
-		g_object_unref (file);
 		return;
 	}
 
+	file = g_file_new_for_uri (uri);
 	ev_tmp_file_unlink (file);
 	g_object_unref (file);
 }
@@ -299,10 +304,15 @@ gboolean
 ev_file_is_temp (GFile *file)
 {
 	gchar   *path;
+	gchar   *uri;
 	gboolean retval;
 
-	if (!g_file_is_native (file))
+	uri = g_file_get_uri (file);
+	if (!ev_file_is_local_uri (uri)) {
+		g_free (uri);
 		return FALSE;
+	}
+	g_free (uri);
 
 	path = g_file_get_path (file);
 	if (!path)
@@ -312,6 +322,48 @@ ev_file_is_temp (GFile *file)
 	g_free (path);
 
 	return retval;
+}
+
+/**
+ * ev_file_is_local_uri:
+ * @uri: a URI
+ *
+ * Checks whether @uri resolves to a native local file without performing I/O.
+ * This deliberately rejects GVfs and network-backed URI schemes.
+ *
+ * Returns: %TRUE for a native local file
+ */
+gboolean
+ev_file_is_local_uri (const char *uri)
+{
+	g_autofree char *scheme = NULL;
+	g_autoptr(GUri) parsed_uri = NULL;
+	g_autoptr(GFile) file = NULL;
+	g_autofree char *path = NULL;
+	const char *host;
+
+	if (!uri || !*uri)
+		return FALSE;
+
+	scheme = g_uri_parse_scheme (uri);
+	if (!scheme)
+		return FALSE;
+	if (g_ascii_strcasecmp (scheme, "file") != 0)
+		return FALSE;
+
+	parsed_uri = g_uri_parse (uri, G_URI_FLAGS_NONE, NULL);
+	if (!parsed_uri)
+		return FALSE;
+	host = g_uri_get_host (parsed_uri);
+	if (host && *host)
+		return FALSE;
+
+	file = g_file_new_for_uri (uri);
+	path = g_file_get_path (file);
+	if (path && g_str_has_prefix (path, "//"))
+		return FALSE;
+
+	return g_file_is_native (file) && path != NULL;
 }
 
 /**
@@ -337,6 +389,11 @@ ev_xfer_uri_simple (const char *from,
 		return TRUE;
 
         g_return_val_if_fail (to != NULL, TRUE);
+	if (!ev_file_is_local_uri (from) || !ev_file_is_local_uri (to)) {
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+		                     _("Only local files are supported"));
+		return FALSE;
+	}
 
 	source_file = g_file_new_for_uri (from);
 	target_file = g_file_new_for_uri (to);
@@ -379,6 +436,11 @@ ev_file_copy_metadata (const char *from,
 
         g_return_val_if_fail (from != NULL, FALSE);
         g_return_val_if_fail (to != NULL, FALSE);
+	if (!ev_file_is_local_uri (from) || !ev_file_is_local_uri (to)) {
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+		                     _("Only local files are supported"));
+		return FALSE;
+	}
 
         source_file = g_file_new_for_uri (from);
         target_file = g_file_new_for_uri (to);
@@ -505,6 +567,12 @@ ev_file_get_mime_type (const gchar *uri,
 		       gboolean     fast,
 		       GError     **error)
 {
+	if (!ev_file_is_local_uri (uri)) {
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+		                     _("Only local files are supported"));
+		return NULL;
+	}
+
 	return fast ? get_mime_type_from_uri (uri, error) : get_mime_type_from_data (uri, error);
 }
 

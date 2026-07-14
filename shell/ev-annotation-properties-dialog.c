@@ -41,9 +41,15 @@ struct _EvAnnotationPropertiesDialog {
 	GtkWidget       *color;
 	GtkWidget       *opacity;
 	GtkWidget       *popup_state;
+	GtkWidget       *color_label;
+	GtkWidget       *popup_state_label;
 
 	/* Text Annotations */
 	GtkWidget       *icon;
+
+	/* Free Text Annotations */
+	GtkWidget       *font_family;
+	GtkWidget       *font_size;
 
         /* Text Markup Annotations */
         GtkWidget       *text_markup_type;
@@ -54,6 +60,67 @@ struct _EvAnnotationPropertiesDialogClass {
 };
 
 G_DEFINE_TYPE (EvAnnotationPropertiesDialog, ev_annotation_properties_dialog, GTK_TYPE_DIALOG)
+
+static GtkWidget *
+free_text_font_family_button_new (void)
+{
+#if GTK_CHECK_VERSION(4, 10, 0)
+	GtkFontDialog *dialog = gtk_font_dialog_new ();
+	GtkWidget *button;
+
+	gtk_font_dialog_set_title (dialog, _("Choose a Font Family"));
+	button = gtk_font_dialog_button_new (dialog);
+	gtk_font_dialog_button_set_level (GTK_FONT_DIALOG_BUTTON (button),
+	                                  GTK_FONT_LEVEL_FAMILY);
+	return button;
+#else
+	GtkWidget *button = gtk_font_button_new ();
+
+	gtk_font_button_set_title (GTK_FONT_BUTTON (button), _("Choose a Font Family"));
+	gtk_font_chooser_set_level (GTK_FONT_CHOOSER (button),
+	                            GTK_FONT_CHOOSER_LEVEL_FAMILY);
+	return button;
+#endif
+}
+
+static void
+free_text_font_family_button_set (GtkWidget  *button,
+				  const gchar *font_family)
+{
+#if GTK_CHECK_VERSION(4, 10, 0)
+	PangoFontDescription *desc = pango_font_description_new ();
+
+	pango_font_description_set_family (desc, font_family);
+	gtk_font_dialog_button_set_font_desc (GTK_FONT_DIALOG_BUTTON (button), desc);
+	pango_font_description_free (desc);
+#else
+	gtk_font_chooser_set_font (GTK_FONT_CHOOSER (button), font_family);
+#endif
+}
+
+static gchar *
+free_text_font_family_button_dup (GtkWidget *button)
+{
+	gchar *result = NULL;
+
+#if GTK_CHECK_VERSION(4, 10, 0)
+	PangoFontDescription *desc;
+
+	desc = gtk_font_dialog_button_get_font_desc (GTK_FONT_DIALOG_BUTTON (button));
+	if (desc)
+		result = g_strdup (pango_font_description_get_family (desc));
+#else
+	PangoFontDescription *desc = gtk_font_chooser_get_font_desc (
+		GTK_FONT_CHOOSER (button));
+
+	if (desc) {
+		result = g_strdup (pango_font_description_get_family (desc));
+		pango_font_description_free (desc);
+	}
+#endif
+
+	return result ? result : g_strdup ("Sans");
+}
 
 static void
 ev_annotation_properties_dialog_dispose (GObject *object)
@@ -129,7 +196,27 @@ ev_annotation_properties_dialog_constructed (GObject *object)
 		gtk_drop_down_set_selected (GTK_DROP_DOWN (dialog->text_markup_type), 0);
                 gtk_grid_attach (GTK_GRID (grid), dialog->text_markup_type, 1, 5, 1, 1);
                 gtk_widget_set_hexpand (dialog->text_markup_type, TRUE);
-                break;
+	                break;
+	case EV_ANNOTATION_TYPE_FREE_TEXT:
+		gtk_label_set_text (GTK_LABEL (dialog->color_label), _("Text color:"));
+		gtk_widget_set_visible (dialog->popup_state_label, FALSE);
+		gtk_widget_set_visible (dialog->popup_state, FALSE);
+
+		label = gtk_label_new (_("Font family:"));
+		g_object_set (G_OBJECT (label), "xalign", 0., "yalign", 0.5, NULL);
+		gtk_grid_attach (GTK_GRID (grid), label, 0, 3, 1, 1);
+		dialog->font_family = free_text_font_family_button_new ();
+		gtk_widget_set_hexpand (dialog->font_family, TRUE);
+		gtk_grid_attach (GTK_GRID (grid), dialog->font_family, 1, 3, 1, 1);
+
+		label = gtk_label_new (_("Font size:"));
+		g_object_set (G_OBJECT (label), "xalign", 0., "yalign", 0.5, NULL);
+		gtk_grid_attach (GTK_GRID (grid), label, 0, 4, 1, 1);
+		dialog->font_size = gtk_spin_button_new_with_range (1., 512., 1.);
+		gtk_spin_button_set_digits (GTK_SPIN_BUTTON (dialog->font_size), 1);
+		gtk_widget_set_hexpand (dialog->font_size, TRUE);
+		gtk_grid_attach (GTK_GRID (grid), dialog->font_size, 1, 4, 1, 1);
+		break;
 	default:
 		break;
 	}
@@ -177,14 +264,25 @@ ev_annotation_properties_dialog_init (EvAnnotationPropertiesDialog *annot_dialog
         gtk_widget_set_hexpand (annot_dialog->author, TRUE);
 
 	label = gtk_label_new (_("Color:"));
+	annot_dialog->color_label = label;
 	g_object_set (G_OBJECT (label), "xalign", 0., "yalign", 0.5, NULL);
 	gtk_grid_attach (GTK_GRID (grid), label, 0, 1, 1, 1);
 
+#if GTK_CHECK_VERSION(4, 10, 0)
 	annot_dialog->color = gtk_color_dialog_button_new (gtk_color_dialog_new ());
 	gtk_color_dialog_button_set_rgba (GTK_COLOR_DIALOG_BUTTON (annot_dialog->color), &yellow);
+	gtk_widget_add_css_class (annot_dialog->color, "circular");
+#else
+	annot_dialog->color = gtk_color_button_new ();
+	gtk_color_chooser_set_rgba (GTK_COLOR_CHOOSER (annot_dialog->color), &yellow);
+	gtk_widget_add_css_class (annot_dialog->color, "circular");
+#endif
 
 	gtk_grid_attach (GTK_GRID (grid), annot_dialog->color, 1, 1, 1, 1);
-        gtk_widget_set_hexpand (annot_dialog->color, TRUE);
+	/* A circular swatch must keep its natural square allocation instead of
+	 * stretching across the expanding value column. */
+	gtk_widget_set_halign (annot_dialog->color, GTK_ALIGN_START);
+	gtk_widget_set_valign (annot_dialog->color, GTK_ALIGN_CENTER);
 
 	label = gtk_label_new (_("Opacity:"));
 	g_object_set (G_OBJECT (label), "xalign", 0., "yalign", 0.5, NULL);
@@ -197,6 +295,7 @@ ev_annotation_properties_dialog_init (EvAnnotationPropertiesDialog *annot_dialog
         gtk_widget_set_hexpand (annot_dialog->opacity, TRUE);
 
 	label = gtk_label_new (_("Initial window state:"));
+	annot_dialog->popup_state_label = label;
 	g_object_set (G_OBJECT (label), "xalign", 0., "yalign", 0.5, NULL);
 	gtk_grid_attach (GTK_GRID (grid), label, 0, 3, 1, 1);
 
@@ -255,7 +354,7 @@ ev_annotation_properties_dialog_new_with_annotation (EvAnnotation *annot)
 		gtk_editable_set_text (GTK_EDITABLE (dialog->author), label);
 
 	ev_annotation_get_rgba (annot, &rgba);
-	gtk_color_dialog_button_set_rgba (GTK_COLOR_DIALOG_BUTTON (dialog->color), &rgba);
+	g_object_set (dialog->color, "rgba", &rgba, NULL);
 
 	opacity = ev_annotation_markup_get_opacity (EV_ANNOTATION_MARKUP (annot));
 	gtk_range_set_value (GTK_RANGE (dialog->opacity), opacity * 100);
@@ -268,6 +367,14 @@ ev_annotation_properties_dialog_new_with_annotation (EvAnnotation *annot)
 
 		gtk_drop_down_set_selected (GTK_DROP_DOWN (dialog->icon),
 					    ev_annotation_text_get_icon (annot_text));
+	} else if (EV_IS_ANNOTATION_FREE_TEXT (annot)) {
+		EvAnnotationFreeText *free_text = EV_ANNOTATION_FREE_TEXT (annot);
+
+		free_text_font_family_button_set (
+			dialog->font_family,
+			ev_annotation_free_text_get_font_family (free_text));
+		gtk_spin_button_set_value (GTK_SPIN_BUTTON (dialog->font_size),
+		                           ev_annotation_free_text_get_font_size (free_text));
 	} else if (EV_IS_ANNOTATION_TEXT_MARKUP (annot)) {
                 EvAnnotationTextMarkup *annot_markup = EV_ANNOTATION_TEXT_MARKUP (annot);
 
@@ -276,6 +383,14 @@ ev_annotation_properties_dialog_new_with_annotation (EvAnnotation *annot)
         }
 
 	return GTK_WIDGET (dialog);
+}
+
+EvAnnotation *
+ev_annotation_properties_dialog_get_annotation (EvAnnotationPropertiesDialog *dialog)
+{
+	g_return_val_if_fail (EV_IS_ANNOTATION_PROPERTIES_DIALOG (dialog), NULL);
+
+	return dialog->annot;
 }
 
 const gchar *
@@ -288,7 +403,13 @@ void
 ev_annotation_properties_dialog_get_rgba (EvAnnotationPropertiesDialog *dialog,
 					  GdkRGBA                      *rgba)
 {
-	*rgba = *gtk_color_dialog_button_get_rgba (GTK_COLOR_DIALOG_BUTTON (dialog->color));
+	GdkRGBA *selected = NULL;
+
+	g_object_get (dialog->color, "rgba", &selected, NULL);
+	if (selected) {
+		*rgba = *selected;
+		gdk_rgba_free (selected);
+	}
 }
 
 gdouble
@@ -313,4 +434,20 @@ EvAnnotationTextMarkupType
 ev_annotation_properties_dialog_get_text_markup_type (EvAnnotationPropertiesDialog *dialog)
 {
 	return gtk_drop_down_get_selected (GTK_DROP_DOWN (dialog->text_markup_type));
+}
+
+gchar *
+ev_annotation_properties_dialog_dup_free_text_font_family (EvAnnotationPropertiesDialog *dialog)
+{
+	g_return_val_if_fail (dialog->font_family != NULL, g_strdup ("Sans"));
+
+	return free_text_font_family_button_dup (dialog->font_family);
+}
+
+gdouble
+ev_annotation_properties_dialog_get_free_text_font_size (EvAnnotationPropertiesDialog *dialog)
+{
+	g_return_val_if_fail (dialog->font_size != NULL, 12.);
+
+	return gtk_spin_button_get_value (GTK_SPIN_BUTTON (dialog->font_size));
 }

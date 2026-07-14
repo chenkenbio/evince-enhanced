@@ -2,69 +2,163 @@
 <interface>
   <template class="EvToolbar" parent="AdwBin">
     <child>
-      <object class="AdwHeaderBar" id="header_bar">
-        <child type="title">
-          <object class="AdwWindowTitle">
-          </object>
-        </child>
-        <child type="start">
-          <object class="GtkButton" id="open_button">
-            <property name="action-name">win.open</property>
-            <property name="label" translatable="yes">Open…</property>
-            <property name="tooltip-text" translatable="yes">Open an existing document</property>
+      <object class="GtkBox" id="toolbar_box">
+        <property name="orientation">vertical</property>
+        <style>
+          <class name="ev-toolbar-surface" />
+        </style>
+        <child>
+          <object class="AdwHeaderBar" id="header_bar">
+            <property name="centering-policy">strict</property>
             <style>
-              <class name="suggested-action" />
+              <class name="ev-doc-header" />
             </style>
+            <child type="title">
+              <object class="AdwWindowTitle" id="window_title">
+              </object>
+            </child>
           </object>
         </child>
-        <child type="start">
-          <object class="GtkToggleButton" id="sidebar_button">
-            <property name="icon-name">sidebar-show-symbolic</property>
-            <property name="action-name">win.show-side-pane</property>
-            <property name="tooltip-text" translatable="yes">Side pane</property>
-          </object>
-        </child>
-        <child type="start">
-          <object class="EvPageActionWidget" id="page_selector">
-            <property name="tooltip-text" translatable="yes">Select page or search in the outline</property>
-            <accessibility>
-              <property name="label" translatable="yes">Select page</property>
-            </accessibility>
-          </object>
-        </child>
-        <child type="start">
-          <object class="GtkToggleButton" id="annots_button">
-            <property name="icon-name">document-edit-symbolic</property>
-            <property name="action-name">win.toggle-edit-annots</property>
-            <property name="tooltip-text" translatable="yes">Annotate the document</property>
-            <accessibility>
-              <property name="label" translatable="yes">Annotate document</property>
-            </accessibility>
-          </object>
-        </child>
-        <child type="end">
-          <object class="GtkMenuButton" id="action_menu_button">
-            <property name="icon-name">open-menu-symbolic</property>
-            <property name="tooltip-text" translatable="yes">File options</property>
-            <property name="menu-model">action-menu</property>
-            <accessibility>
-              <property name="label" translatable="yes">File options</property>
-            </accessibility>
-          </object>
-        </child>
-        <child type="end">
-          <object class="GtkToggleButton" id="find_button">
-            <property name="icon-name">edit-find-symbolic</property>
-            <property name="action-name">win.toggle-find</property>
-            <signal name="notify::sensitive" handler="ev_toolbar_find_button_sensitive_changed" />
-          </object>
-        </child>
-        <child type="end">
-          <object class="EvZoomAction" id="zoom_action">
-            <signal name="activated" handler="ev_toolbar_zoom_selector_activated" />
-            <accessibility>
-              <property name="label" translatable="yes">Set zoom level</property>
-            </accessibility>
+        <child>
+          <object class="GtkBox" id="function_bar">
+            <property name="spacing">6</property>
+            <property name="vexpand">False</property>
+            <style>
+              <class name="ev-function-bar" />
+            </style>
+            <child>
+              <object class="GtkToggleButton" id="sidebar_button">
+                <property name="icon-name">sidebar-show-symbolic</property>
+                <property name="action-name">win.show-side-pane</property>
+                <property name="tooltip-text" translatable="yes">Side pane</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkBox" id="interaction_controls">
+                <style>
+                  <class name="linked" />
+                  <class name="interaction-controls" />
+                </style>
+                <child>
+                  <object class="GtkToggleButton">
+                    <property name="icon-name">pointer-arrow-symbolic</property>
+                    <property name="action-name">win.interaction-mode</property>
+                    <property name="action-target">'pointer'</property>
+                    <property name="tooltip-text" translatable="yes">Pointer</property>
+                    <accessibility>
+                      <property name="label" translatable="yes">Pointer</property>
+                    </accessibility>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkToggleButton">
+                    <property name="icon-name">edit-select-all-symbolic</property>
+                    <property name="action-name">win.interaction-mode</property>
+                    <property name="action-target">'text'</property>
+                    <property name="tooltip-text" translatable="yes">Select Text</property>
+                    <accessibility>
+                      <property name="label" translatable="yes">Select Text</property>
+                    </accessibility>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkToggleButton">
+                    <property name="icon-name">hand-tool-symbolic</property>
+                    <property name="action-name">win.interaction-mode</property>
+                    <property name="action-target">'hand'</property>
+                    <property name="tooltip-text" translatable="yes">Hand Tool</property>
+                    <accessibility>
+                      <property name="label" translatable="yes">Hand Tool</property>
+                    </accessibility>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="GtkButton" id="open_button">
+                <property name="action-name">win.open</property>
+                <property name="label" translatable="yes">Open…</property>
+                <property name="tooltip-text" translatable="yes">Open an existing document</property>
+                <style>
+                  <class name="suggested-action" />
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkBox" id="history_controls">
+                <style>
+                  <class name="linked" />
+                </style>
+                <child>
+                  <object class="GtkButton">
+                    <property name="icon-name">go-previous-symbolic</property>
+                    <property name="action-name">win.go-back-history</property>
+                    <property name="tooltip-text" translatable="yes">Go back to the previous view</property>
+                    <accessibility>
+                      <property name="label" translatable="yes">Go back to the previous view</property>
+                    </accessibility>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkButton">
+                    <property name="icon-name">go-next-symbolic</property>
+                    <property name="action-name">win.go-forward-history</property>
+                    <property name="tooltip-text" translatable="yes">Go forward to the next view</property>
+                    <accessibility>
+                      <property name="label" translatable="yes">Go forward to the next view</property>
+                    </accessibility>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="EvPageActionWidget" id="page_selector">
+                <property name="tooltip-text" translatable="yes">Select page or search in the outline</property>
+                <accessibility>
+                  <property name="label" translatable="yes">Select page</property>
+                </accessibility>
+              </object>
+            </child>
+            <child>
+              <object class="GtkBox">
+                <property name="hexpand">True</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkToggleButton" id="annots_button">
+                <property name="icon-name">document-edit-symbolic</property>
+                <property name="action-name">win.toggle-edit-annots</property>
+                <property name="tooltip-text" translatable="yes">Annotate the document</property>
+                <accessibility>
+                  <property name="label" translatable="yes">Annotate document</property>
+                </accessibility>
+              </object>
+            </child>
+            <child>
+              <object class="GtkToggleButton" id="find_button">
+                <property name="icon-name">edit-find-symbolic</property>
+                <property name="action-name">win.toggle-find</property>
+                <signal name="notify::sensitive" handler="ev_toolbar_find_button_sensitive_changed" />
+              </object>
+            </child>
+            <child>
+              <object class="EvZoomAction" id="zoom_action">
+                <signal name="activated" handler="ev_toolbar_zoom_selector_activated" />
+                <accessibility>
+                  <property name="label" translatable="yes">Set zoom level</property>
+                </accessibility>
+              </object>
+            </child>
+            <child>
+              <object class="GtkMenuButton" id="action_menu_button">
+                <property name="icon-name">open-menu-symbolic</property>
+                <property name="tooltip-text" translatable="yes">File options</property>
+                <property name="menu-model">action-menu</property>
+                <accessibility>
+                  <property name="label" translatable="yes">File options</property>
+                </accessibility>
+              </object>
+            </child>
           </object>
         </child>
       </object>
@@ -81,7 +175,7 @@
       </item>
       <item>
         <attribute name="label" translatable="yes">Fullscreen</attribute>
-        <attribute name="action">win.fullscreen</attribute>
+        <attribute name="action">tabs.fullscreen</attribute>
         <attribute name="verb-icon">view-fullscreen-symbolic</attribute>
       </item>
       <item>
@@ -92,8 +186,55 @@
     </section>
     <section>
       <item>
+        <attribute name="label" translatable="yes">New _Tab</attribute>
+        <attribute name="action">tabs.new-tab</attribute>
+      </item>
+      <item>
         <attribute name="label" translatable="yes">New _Window</attribute>
         <attribute name="action">win.new</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Reopen Closed Tab</attribute>
+        <attribute name="action">app.reopen-closed-tab</attribute>
+      </item>
+    </section>
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">Split _Left</attribute>
+        <attribute name="action">tabs.split-left</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Split _Right</attribute>
+        <attribute name="action">tabs.split-right</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Split _Top</attribute>
+        <attribute name="action">tabs.split-up</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Split _Bottom</attribute>
+        <attribute name="action">tabs.split-down</attribute>
+      </item>
+      <submenu>
+        <attribute name="label" translatable="yes">Split _With…</attribute>
+        <section>
+          <item>
+            <attribute name="label" translatable="yes">Tab on _Right…</attribute>
+            <attribute name="action">tabs.split-with-right</attribute>
+          </item>
+          <item>
+            <attribute name="label" translatable="yes">Tab _Below…</attribute>
+            <attribute name="action">tabs.split-with-down</attribute>
+          </item>
+        </section>
+      </submenu>
+      <item>
+        <attribute name="label" translatable="yes">Move Tab to Other _Pane</attribute>
+        <attribute name="action">tabs.move-tab-other</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Close Split</attribute>
+        <attribute name="action">tabs.close-split</attribute>
       </item>
     </section>
     <section>
@@ -115,7 +256,7 @@
     <section>
       <item>
         <attribute name="label" translatable="yes">Present as _Slideshow</attribute>
-        <attribute name="action">win.presentation</attribute>
+        <attribute name="action">tabs.presentation</attribute>
       </item>
     </section>
     <section>
@@ -155,6 +296,10 @@
       </item>
     </section>
     <section>
+      <item>
+        <attribute name="label" translatable="yes">_Preferences</attribute>
+        <attribute name="action">app.preferences</attribute>
+      </item>
       <item>
         <attribute name="label" translatable="yes">_Keyboard Shortcuts</attribute>
         <attribute name="action">win.show-help-overlay</attribute>

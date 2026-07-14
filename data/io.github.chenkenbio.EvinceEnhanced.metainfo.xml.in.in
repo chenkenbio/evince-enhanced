@@ -20,7 +20,7 @@
   <launchable type="desktop-id">@app_id@.desktop</launchable>
   <metadata_license>GPL-2.0+ or GFDL-1.3-only</metadata_license>
   <project_license>GPL-2.0-or-later</project_license>
-  <name>Evince</name>
+  <name>Evince Enhanced</name>
   <summary>Document viewer for popular document formats</summary>
   <description>
     <p>A document viewer for the GNOME desktop. You can view, search or annotate documents in many different formats.</p>
@@ -39,12 +39,12 @@
     <caption>Advanced highlighting and annotation</caption>
     </screenshot>
   </screenshots>
-  <url type="homepage">https://gitlab.gnome.org/GNOME/evince</url>
+  <url type="homepage">https://github.com/chenkenbio/evince</url>
   <url type="bugtracker">https://gitlab.gnome.org/GNOME/evince/-/issues/</url>
   <url type="translate">https://l10n.gnome.org/module/evince/</url>
   <url type="contribute">https://welcome.gnome.org/app/Evince</url>
   <url type="donation">https://www.gnome.org/donate/</url>
-  <url type="vcs-browser">https://gitlab.gnome.org/GNOME/evince/</url>
+  <url type="vcs-browser">https://github.com/chenkenbio/evince/</url>
   <developer id="org.gnome.gitlab.evince">
     <name>The Evince Developers</name>
   </developer>

@@ -56,6 +56,8 @@ struct _EvAnnotationWindow {
 	GtkWidget    *text_view;
 	GtkWidget    *resize_se;
 	GtkWidget    *resize_sw;
+	GtkCssProvider *color_css_provider;
+	GtkCssProvider *free_text_css_provider;
 
 	gboolean      is_open;
 	EvRectangle   rect;
@@ -70,6 +72,17 @@ struct _EvAnnotationWindowClass {
 static guint signals[N_SIGNALS];
 
 G_DEFINE_TYPE (EvAnnotationWindow, ev_annotation_window, GTK_TYPE_WINDOW)
+
+static void
+ev_annotation_window_load_css (GtkCssProvider *provider,
+			       const gchar    *css)
+{
+#if GTK_CHECK_VERSION(4, 12, 0)
+	gtk_css_provider_load_from_string (provider, css);
+#else
+	gtk_css_provider_load_from_data (provider, css, -1);
+#endif
+}
 
 static void
 ev_annotation_window_sync_contents (EvAnnotationWindow *window)
@@ -90,7 +103,6 @@ static void
 ev_annotation_window_set_color (EvAnnotationWindow *window,
 				GdkRGBA            *color)
 {
-	GtkCssProvider     *css_provider = gtk_css_provider_new ();
 	g_autofree char    *rgba_str = gdk_rgba_to_string (color);
 	g_autofree char    *css_data = NULL;
 	g_autoptr (GdkRGBA) icon_color = ev_color_contrast_get_best_foreground_color (color);
@@ -102,19 +114,38 @@ ev_annotation_window_set_color (EvAnnotationWindow *window,
 				    "evannotationwindow.background:backdrop { color: alpha(%2$s, .75); }\n"
 				    "evannotationwindow.background, button {background: %1$s;}\n"
 				    ".titlebar:not(headerbar) {background: %1$s;}\n"
-				    "evannotationwindow {padding-left: 2px; padding-right: 2px;}",
+				    "evannotationwindow {padding-left: 2px; padding-right: 2px; "
+				    "border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.12), "
+				    "0 8px 24px rgba(0,0,0,0.20);}",
 				    rgba_str, icon_color_str);
 
-	gtk_css_provider_load_from_string (css_provider, css_data);
-
-	gtk_style_context_add_provider (gtk_widget_get_style_context (GTK_WIDGET (window)),
-					GTK_STYLE_PROVIDER (css_provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-	gtk_style_context_add_provider (gtk_widget_get_style_context (GTK_WIDGET (window->titlebar)),
-					GTK_STYLE_PROVIDER (css_provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-	gtk_style_context_add_provider (gtk_widget_get_style_context (window->close_button),
-					GTK_STYLE_PROVIDER (css_provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+	ev_annotation_window_load_css (window->color_css_provider, css_data);
 
 	gtk_widget_add_css_class(window->close_button, "circular");
+}
+
+static void
+ev_annotation_window_update_free_text_style (EvAnnotationWindow *window)
+{
+	EvAnnotationFreeText *free_text = EV_ANNOTATION_FREE_TEXT (window->annotation);
+	GdkRGBA color;
+	gchar font_size[G_ASCII_DTOSTR_BUF_SIZE];
+	g_autofree gchar *color_string = NULL;
+	g_autofree gchar *escaped_family = NULL;
+	g_autofree gchar *css = NULL;
+
+	ev_annotation_get_rgba (window->annotation, &color);
+	color_string = gdk_rgba_to_string (&color);
+	escaped_family = g_strescape (
+		ev_annotation_free_text_get_font_family (free_text), NULL);
+	g_ascii_formatd (font_size, sizeof (font_size), "%.1f",
+	                 ev_annotation_free_text_get_font_size (free_text));
+	css = g_strdup_printf (
+		"textview { color: %s; font-family: \"%s\"; font-size: %spt; }",
+		color_string,
+		escaped_family ? escaped_family : "Sans",
+		font_size);
+	ev_annotation_window_load_css (window->free_text_css_provider, css);
 }
 
 static void
@@ -143,6 +174,11 @@ ev_annotation_window_color_changed (EvAnnotation       *annot,
 {
 	GdkRGBA rgba;
 
+	if (EV_IS_ANNOTATION_FREE_TEXT (annot)) {
+		ev_annotation_window_update_free_text_style (window);
+		return;
+	}
+
 	ev_annotation_get_rgba (annot, &rgba);
 	ev_annotation_window_set_color (window, &rgba);
 }
@@ -166,6 +202,26 @@ ev_annotation_window_dispose (GObject *object)
 	if (window->annotation) {
 		ev_annotation_window_sync_contents (window);
 		g_clear_object (&window->annotation);
+	}
+
+	if (window->color_css_provider) {
+		gtk_style_context_remove_provider (
+			gtk_widget_get_style_context (GTK_WIDGET (window)),
+			GTK_STYLE_PROVIDER (window->color_css_provider));
+		gtk_style_context_remove_provider (
+			gtk_widget_get_style_context (window->titlebar),
+			GTK_STYLE_PROVIDER (window->color_css_provider));
+		gtk_style_context_remove_provider (
+			gtk_widget_get_style_context (window->close_button),
+			GTK_STYLE_PROVIDER (window->color_css_provider));
+		g_clear_object (&window->color_css_provider);
+	}
+
+	if (window->free_text_css_provider) {
+		gtk_style_context_remove_provider (
+			gtk_widget_get_style_context (window->text_view),
+			GTK_STYLE_PROVIDER (window->free_text_css_provider));
+		g_clear_object (&window->free_text_css_provider);
 	}
 
 	(* G_OBJECT_CLASS (ev_annotation_window_parent_class)->dispose) (object);
@@ -194,6 +250,7 @@ ev_annotation_window_set_property (GObject      *object,
 static void
 ev_annotation_window_close (EvAnnotationWindow *window)
 {
+	ev_annotation_window_sync_contents (window);
 	gtk_widget_set_visible (GTK_WIDGET (window), FALSE);
 	g_signal_emit (window, signals[CLOSED], 0);
 }
@@ -261,6 +318,25 @@ ev_annotation_window_init (EvAnnotationWindow *window)
 	/* Contents */
 	swindow = gtk_scrolled_window_new ();
 	window->text_view = gtk_text_view_new ();
+	window->color_css_provider = gtk_css_provider_new ();
+	window->free_text_css_provider = gtk_css_provider_new ();
+
+	gtk_style_context_add_provider (
+		gtk_widget_get_style_context (GTK_WIDGET (window)),
+		GTK_STYLE_PROVIDER (window->color_css_provider),
+		GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+	gtk_style_context_add_provider (
+		gtk_widget_get_style_context (window->titlebar),
+		GTK_STYLE_PROVIDER (window->color_css_provider),
+		GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+	gtk_style_context_add_provider (
+		gtk_widget_get_style_context (window->close_button),
+		GTK_STYLE_PROVIDER (window->color_css_provider),
+		GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+	gtk_style_context_add_provider (
+		gtk_widget_get_style_context (window->text_view),
+		GTK_STYLE_PROVIDER (window->free_text_css_provider),
+		GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
 
 	gtk_text_view_set_cursor_visible (GTK_TEXT_VIEW (window->text_view), TRUE);
 	gtk_text_view_set_wrap_mode (GTK_TEXT_VIEW (window->text_view), GTK_WRAP_WORD);
@@ -329,8 +405,12 @@ ev_annotation_window_constructor (GType                  type,
 				     (gint)((rect->x2 - rect->x1) * scale),
 				     (gint)((rect->y2 - rect->y1) * scale));
 
-	ev_annotation_get_rgba (annot, &color);
-	ev_annotation_window_set_color (window, &color);
+	if (EV_IS_ANNOTATION_FREE_TEXT (annot))
+		ev_annotation_window_update_free_text_style (window);
+	else {
+		ev_annotation_get_rgba (annot, &color);
+		ev_annotation_window_set_color (window, &color);
+	}
 
 	/* The popup window should always be opaque - Issue #1399 */
 	ev_annotation_window_set_opacity (window, 1.);
@@ -353,6 +433,14 @@ ev_annotation_window_constructor (GType                  type,
 	g_signal_connect (annot, "notify::rgba",
 			  G_CALLBACK (ev_annotation_window_color_changed),
 			  window);
+	if (EV_IS_ANNOTATION_FREE_TEXT (annot)) {
+		g_signal_connect (annot, "notify::font-family",
+			          G_CALLBACK (ev_annotation_window_color_changed),
+			          window);
+		g_signal_connect (annot, "notify::font-size",
+			          G_CALLBACK (ev_annotation_window_color_changed),
+			          window);
+	}
 	g_signal_connect (annot, "notify::opacity",
 			  G_CALLBACK (ev_annotation_window_opacity_changed),
 			  window);

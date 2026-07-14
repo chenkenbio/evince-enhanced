@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist>
 
-  <enum id="org.gnome.Evince.SizingMode">
+  <enum id="io.github.chenkenbio.EvinceEnhanced.SizingMode">
     <value nick="fit-page" value="0"/>
     <value nick="fit-width" value="1"/>
     <value nick="free" value="2"/>
     <value nick="automatic" value="3"/>
   </enum>
 
-  <schema id="org.gnome.Evince" path="/org/gnome/evince/" gettext-domain="evince">
+  <schema id="io.github.chenkenbio.EvinceEnhanced" path="/io/github/chenkenbio/EvinceEnhanced/" gettext-domain="evince">
     <key name="override-restrictions" type="b">
       <default>true</default>
       <summary>Override document restrictions</summary>
@@ -40,10 +40,51 @@
       <default>true</default>
       <summary>Allow links to change the zoom level.</summary>
     </key>
-    <child name="default" schema="org.gnome.Evince.Default"/>
+    <key name="underline-annotation-shortcuts" type="as">
+      <default>['&lt;Ctrl&gt;U']</default>
+      <summary>Keyboard shortcuts for underlining selected text</summary>
+      <description>GTK accelerator strings used to create underline annotations. Use an empty array to disable the shortcut.</description>
+    </key>
+    <key name="strike-out-annotation-shortcuts" type="as">
+      <default>['&lt;Ctrl&gt;&lt;Shift&gt;X']</default>
+      <summary>Keyboard shortcuts for striking through selected text</summary>
+      <description>GTK accelerator strings used to create strike-through annotations. Use an empty array to disable the shortcut.</description>
+    </key>
+    <key name="highlight-annotation-color" type="s">
+      <default>'#f9f06b'</default>
+      <summary>Color for new highlight annotations</summary>
+      <description>A color string understood by GTK, used for newly created highlight annotations.</description>
+    </key>
+    <key name="underline-annotation-color" type="s">
+      <default>'#62a0ea'</default>
+      <summary>Color for new underline annotations</summary>
+      <description>A color string understood by GTK, used for newly created underline annotations.</description>
+    </key>
+    <key name="strike-out-annotation-color" type="s">
+      <default>'#ed333b'</default>
+      <summary>Color for new strike-through annotations</summary>
+      <description>A color string understood by GTK, used for newly created strike-through annotations.</description>
+    </key>
+    <key name="free-text-annotation-color" type="s">
+      <default>'#000000'</default>
+      <summary>Text color for new inline text annotations</summary>
+      <description>A color string understood by GTK, used to draw newly created Free Text annotations directly on the page.</description>
+    </key>
+    <key name="free-text-annotation-font-family" type="s">
+      <default>'Sans'</default>
+      <summary>Font family for new inline text annotations</summary>
+      <description>The font family used for newly created Free Text annotations.</description>
+    </key>
+    <key name="free-text-annotation-font-size" type="d">
+      <range min="1.0" max="512.0"/>
+      <default>12.0</default>
+      <summary>Font size for new inline text annotations</summary>
+      <description>The font size in points used for newly created Free Text annotations.</description>
+    </key>
+    <child name="default" schema="io.github.chenkenbio.EvinceEnhanced.Default"/>
   </schema>
 
-  <schema id="org.gnome.Evince.Default" path="/org/gnome/evince/default/" gettext-domain="evince">
+  <schema id="io.github.chenkenbio.EvinceEnhanced.Default" path="/io/github/chenkenbio/EvinceEnhanced/default/" gettext-domain="evince">
     <key name="enable-spellchecking" type="b">
       <default>true</default>
       <summary>Check spelling when writing annotation notes or filling text forms.</summary>
@@ -55,7 +96,7 @@
     <key name="window-ratio" type="(dd)">
       <default>(0., 0.)</default>
     </key>
-    <key name="sizing-mode" enum="org.gnome.Evince.SizingMode">
+    <key name="sizing-mode" enum="io.github.chenkenbio.EvinceEnhanced.SizingMode">
       <default>'automatic'</default>
     </key>
     <key name="zoom" type="d">

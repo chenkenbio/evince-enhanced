@@ -202,8 +202,9 @@ ev_history_can_go_back (EvHistory *history)
         if (ev_history_is_frozen (history))
                 return FALSE;
 
-        if (abs (ev_document_model_get_page (priv->model) - ev_history_get_current_page (history)) > 1)
-              return TRUE;
+	if (priv->current &&
+	    abs (ev_document_model_get_page (priv->model) - ev_history_get_current_page (history)) > 1)
+	      return TRUE;
 
         return priv->current && priv->current->prev;
 }
@@ -218,9 +219,20 @@ ev_history_go_back (EvHistory *history)
         if (!ev_history_can_go_back (history))
                 return;
 
-        priv = GET_PRIVATE (history);
+	priv = GET_PRIVATE (history);
 
-        /* Move current back one step */
+	/* Ordinary page navigation can move away from the recorded current stop.
+	 * Snapshot that drift first so Back visits the recorded stop instead of
+	 * skipping it, regardless of whether it already has a predecessor. */
+	if (priv->current &&
+	    abs (ev_document_model_get_page (priv->model) -
+	         ev_history_get_current_page (history)) > 1)
+		ev_history_add_page (history, ev_document_model_get_page (priv->model));
+
+	if (!priv->current || !priv->current->prev)
+		return;
+
+	/* Move current back one step */
         priv->current = priv->current->prev;
 
         ev_history_activate_current_link (history);

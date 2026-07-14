@@ -20,10 +20,10 @@ backend/tiff/tiff-document.c
 backend/tiff/tiffdocument.evince-backend.desktop.in.in
 backend/xps/evince-xpsdocument.metainfo.xml.in.in
 backend/xps/xpsdocument.evince-backend.desktop.in.in
-data/org.gnome.Evince.desktop.in.in
-data/org.gnome.Evince.gschema.xml
-data/org.gnome.Evince.metainfo.xml.in.in
-data/org.gnome.Evince-previewer.desktop.in
+data/io.github.chenkenbio.EvinceEnhanced.desktop.in.in
+data/io.github.chenkenbio.EvinceEnhanced.gschema.xml
+data/io.github.chenkenbio.EvinceEnhanced.metainfo.xml.in.in
+data/io.github.chenkenbio.EvinceEnhanced-previewer.desktop.in
 libdocument/ev-attachment.c
 libdocument/ev-document-factory.c
 libdocument/ev-file-helpers.c

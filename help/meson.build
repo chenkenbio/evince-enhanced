@@ -90,7 +90,7 @@ if enable_user_doc
     'figures/add-text-annotation.png',
     'figures/annotations-nav-to-page.png',
     'figures/emblem-system-symbolic.svg',
-    'figures/org.gnome.Evince.svg',
+    'figures/io.github.chenkenbio.EvinceEnhanced.svg',
     'figures/zoom.png',
   ]
 

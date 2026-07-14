@@ -1037,14 +1037,7 @@ ev_sidebar_thumbnails_frame_horizontal_width (EvSidebarThumbnails *sidebar)
 static EvWindow *
 ev_sidebar_thumbnails_get_ev_window (EvSidebarThumbnails *sidebar)
 {
-	GtkRoot *toplevel;
-
-	toplevel = gtk_widget_get_root (GTK_WIDGET (sidebar));
-
-	if (toplevel && EV_IS_WINDOW (toplevel))
-		return EV_WINDOW (toplevel);
-
-	return NULL;
+	return ev_window_get_controller_from_widget (GTK_WIDGET (sidebar));
 }
 
 static EvSidebar *

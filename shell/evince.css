@@ -1,17 +1,19 @@
 #ev-loading-message {
-    background-color: @theme_bg_color;
-    color: @theme_fg_color;
+    background-color: @window_bg_color;
+    color: @window_fg_color;
     border-radius: 10px;
     padding: 10px;
 }
 
 .content-view.document-page {
-    box-shadow: rgba(60, 64, 67, 0.2) 0px 2px 3px 1px, rgba(60, 64, 67, 0.3) 0px 1px 3px 1px;
-    background-color: @theme_bg_color;
+    background-color: white;
+    border-radius: 4px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.10),
+                0 6px 16px rgba(0, 0, 0, 0.14);
 }
 
 evview:selected {
-    background-color: @theme_selected_bg_color;
+    background-color: @accent_bg_color;
 }
 
 evview.find-results:selected {
@@ -50,11 +52,6 @@ evpresentationview.white-mode {
     background-color: white;
 }
 
-.inline-toolbar {
-    border-width: 0 0 1px;
-    border-radius: 0;
-}
-
 .content-view .combo {
     padding-left: 2px;
     padding-right: 2px;
@@ -77,4 +74,221 @@ searchbar.evsearchbox box {
 
 #ev-recent-view gridview child {
     margin: 6px;
+}
+
+/* The title row and compact function row form one physical toolbar surface. */
+.ev-toolbar-surface {
+    background-color: @headerbar_bg_color;
+}
+
+/* The tab host replaces only this title widget with its persistent AdwTabBar. */
+headerbar.ev-doc-header {
+    min-height: 42px;
+    padding-top: 0;
+    padding-bottom: 0;
+    background: transparent;
+    box-shadow: none;
+    border: none;
+}
+
+headerbar.ev-doc-header > windowhandle > box {
+    padding-top: 0;
+    padding-bottom: 0;
+}
+
+headerbar.ev-doc-header tabbar tabbox {
+    min-height: 24px;
+    padding-top: 3px;
+    padding-bottom: 3px;
+}
+
+headerbar.ev-doc-header tabbar .start-action {
+    min-width: 0;
+    margin-left: 0;
+    padding: 3px 0;
+}
+
+headerbar.ev-doc-header tabbar .end-action {
+    padding-top: 3px;
+    padding-bottom: 3px;
+}
+
+headerbar.ev-doc-header tabbar .ev-tab-drag-handle,
+headerbar.ev-doc-header tabbar .ev-tab-drag-handle image {
+    min-width: 0;
+    margin-left: 0;
+    padding-left: 0;
+}
+
+.ev-function-bar {
+    min-height: 22px;
+    padding: 1px 8px;
+    background: transparent;
+    box-shadow: inset 0 -1px 0 @headerbar_shade_color;
+}
+
+.ev-toolbar-surface button {
+    border-radius: 8px;
+    min-height: 21px;
+    padding-top: 0;
+    padding-bottom: 0;
+    transition: background 100ms ease;
+}
+
+.ev-function-bar button {
+    padding-left: 9px;
+    padding-right: 9px;
+}
+
+.ev-function-bar entry {
+    min-height: 21px;
+    padding-top: 0;
+    padding-bottom: 0;
+}
+
+.ev-toolbar-surface button:hover {
+    background: alpha(currentColor, 0.08);
+}
+
+/* Keep the history controls visually joined despite the general rounding. */
+.linked > button:not(:first-child):not(:last-child) {
+    border-radius: 0;
+}
+
+.linked > button:first-child {
+    border-radius: 8px 0 0 8px;
+}
+
+.linked > button:last-child {
+    border-radius: 0 8px 8px 0;
+}
+
+/* Raised, segmented document tabs. */
+tabbar tab {
+    border-radius: 9px;
+    min-height: 22px;
+    margin: 2px;
+    padding-top: 0;
+    padding-bottom: 0;
+    transition: background 120ms ease;
+}
+
+headerbar.ev-doc-header tabbar tab button.image-button {
+    min-width: 21px;
+    min-height: 21px;
+    padding: 0;
+}
+
+tabbar tab:hover {
+    background: alpha(@window_fg_color, 0.06);
+}
+
+tabbar tab:selected {
+    background: @card_bg_color;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.10);
+}
+
+/* Rounded search controls with a subtle floating-field treatment. */
+searchbar.evsearchbox > revealer > box {
+    padding: 6px 8px;
+}
+
+searchbar.evsearchbox box.linked {
+    border-radius: 12px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+
+searchbar.evsearchbox box.linked > entry {
+    border-radius: 12px 0 0 12px;
+    min-height: 34px;
+}
+
+searchbar.evsearchbox box.linked > button:last-child {
+    border-radius: 0 12px 12px 0;
+}
+
+/* Shared menu, zoom, and find popover treatment. */
+popover > contents {
+    border-radius: 14px;
+    padding: 6px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12),
+                0 8px 24px rgba(0, 0, 0, 0.20);
+}
+
+popover.menu modelbutton {
+    border-radius: 8px;
+    min-height: 32px;
+}
+
+/* Contextual annotation tools use separate pills so their meaning stays
+ * legible without the old, visually fused linked-button strip. */
+.ev-annot-toolbar {
+    padding: 6px 10px;
+    box-shadow: inset 0 -1px 0 @headerbar_shade_color;
+}
+
+.ev-annot-toolbar .annot-pill {
+    border-radius: 9999px;
+    min-height: 30px;
+    padding: 4px 14px;
+    background: alpha(@window_fg_color, 0.05);
+    transition: background 120ms ease, box-shadow 120ms ease;
+}
+
+.ev-annot-toolbar .annot-pill:not(:checked):hover {
+    background: alpha(@window_fg_color, 0.10);
+}
+
+.annot-tool-highlight:checked {
+    background: alpha(@yellow_3, 0.85);
+    color: black;
+}
+
+.annot-tool-underline:checked {
+    background: @blue_3;
+    color: white;
+}
+
+.annot-tool-strike:checked {
+    background: @red_3;
+    color: white;
+}
+
+.annot-tool-text:checked {
+    background: @accent_bg_color;
+    color: @accent_fg_color;
+}
+
+.annot-tool-highlight {
+    box-shadow: inset 3px 0 0 -1px alpha(@yellow_4, 0.9);
+}
+
+.annot-tool-underline {
+    box-shadow: inset 3px 0 0 -1px alpha(@blue_3, 0.9);
+}
+
+.annot-tool-strike {
+    box-shadow: inset 3px 0 0 -1px alpha(@red_3, 0.9);
+}
+
+/* Inline FreeText editor: keep the PDF text styling dynamic while making the
+ * active editing frame unmistakable against either light or dark pages. */
+.ev-free-text-editor {
+    background-color: alpha(@card_bg_color, 0.96);
+    border: 2px solid @accent_bg_color;
+    border-radius: 6px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+textview.ev-free-text-editor-text,
+textview.ev-free-text-editor-text text {
+    background-color: transparent;
+}
+
+/* Keep both the modern GtkColorDialogButton and GTK 4.6 fallback compact. */
+colorbutton.circular,
+colorbutton.circular > button {
+    border-radius: 9999px;
+    min-width: 28px;
+    min-height: 28px;
 }

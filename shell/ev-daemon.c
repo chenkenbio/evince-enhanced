@@ -101,6 +101,35 @@ ev_daemon_application_find_doc (EvDaemonApplication *application,
 }
 
 static gboolean
+document_uri_is_local (const gchar *uri)
+{
+	g_autofree gchar *scheme = NULL;
+	g_autoptr(GUri) parsed_uri = NULL;
+	g_autoptr(GFile) file = NULL;
+	g_autofree gchar *path = NULL;
+	const gchar *host;
+
+	if (!uri || !*uri)
+		return FALSE;
+	if (g_path_is_absolute (uri))
+		return !g_str_has_prefix (uri, "//");
+	scheme = g_uri_parse_scheme (uri);
+	if (!scheme || g_ascii_strcasecmp (scheme, "file") != 0)
+		return FALSE;
+	parsed_uri = g_uri_parse (uri, G_URI_FLAGS_NONE, NULL);
+	if (!parsed_uri)
+		return FALSE;
+	host = g_uri_get_host (parsed_uri);
+	if (host && *host)
+		return FALSE;
+
+	file = g_file_new_for_uri (uri);
+	path = g_file_get_path (file);
+
+	return path != NULL && !g_str_has_prefix (path, "//");
+}
+
+static gboolean
 spawn_evince (const gchar *uri)
 {
 	gchar   *argv[3];
@@ -138,25 +167,24 @@ name_vanished_cb (GDBusConnection *connection,
                   gpointer         user_data)
 {
         EvDaemonApplication *application = EV_DAEMON_APPLICATION (user_data);
-	GList *l;
+	GList *l, *next;
 
         LOG ("Watch name'%s' disappeared", name);
 
-        for (l = application->docs; l != NULL; l = l->next) {
-                EvDoc *doc = (EvDoc *) l->data;
+	for (l = application->docs; l != NULL; l = next) {
+		EvDoc *doc = (EvDoc *) l->data;
+		next = l->next;
 
-                if (strcmp (doc->dbus_name, name) != 0)
-                        continue;
+		if (strcmp (doc->dbus_name, name) != 0)
+			continue;
 
                 LOG ("Watch found URI '%s' for name; removing", doc->uri);
 
-                application->docs = g_list_delete_link (application->docs, l);
-                ev_doc_free (doc);
+		application->docs = g_list_delete_link (application->docs, l);
+		ev_doc_free (doc);
 
-                g_application_release (G_APPLICATION (application));
-
-                return;
-        }
+		g_application_release (G_APPLICATION (application));
+	}
 }
 
 static void
@@ -217,6 +245,13 @@ handle_register_document_cb (EvDaemon              *object,
         GDBusConnection *connection;
         const char *sender;
         EvDoc       *doc;
+
+	if (!document_uri_is_local (uri)) {
+		g_dbus_method_invocation_return_error_literal (
+			invocation, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS,
+			"Only local document URIs can be registered");
+		return TRUE;
+	}
 
         doc = ev_daemon_application_find_doc (application, uri);
         if (doc != NULL) {
@@ -318,6 +353,13 @@ handle_find_document_cb (EvDaemon              *object,
                          EvDaemonApplication   *application)
 {
         EvDoc *doc;
+
+	if (!document_uri_is_local (uri)) {
+		g_dbus_method_invocation_return_error_literal (
+			invocation, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS,
+			"Only local document URIs can be found");
+		return TRUE;
+	}
 
         LOG ("FindDocument URI '%s'", uri);
 

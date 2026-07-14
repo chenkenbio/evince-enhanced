@@ -1,5 +1,5 @@
 {
-    "app-id" : "org.gnome.Evince.Devel",
+    "app-id" : "io.github.chenkenbio.EvinceEnhanced",
     "runtime" : "org.gnome.Platform",
     "runtime-version" : "master",
     "sdk" : "org.gnome.Sdk",
@@ -20,10 +20,8 @@
         "--filesystem=xdg-run/gvfsd",
         "--talk-name=org.gnome.SessionManager",
         "--talk-name=org.freedesktop.FileManager1",
-        "--own-name=org.gnome.Evince",
-        "--own-name=org.gnome.Evince.Daemon",
-        "--own-name=org.gnome.Evince.Devel",
-        "--own-name=org.gnome.Evince.Devel.Daemon",
+        "--own-name=io.github.chenkenbio.EvinceEnhanced",
+        "--own-name=io.github.chenkenbio.EvinceEnhanced.Daemon",
         "--require-version=0.11.6"
     ],
     "build-options" : {

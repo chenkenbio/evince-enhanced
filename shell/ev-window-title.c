@@ -98,7 +98,7 @@ ev_window_title_update (EvWindowTitle *window_title)
 {
 	GtkWindow *window = GTK_WINDOW (window_title->window);
 	AdwHeaderBar *toolbar = ev_window_get_toolbar (EV_WINDOW (window));
-	AdwWindowTitle *title_widget = ADW_WINDOW_TITLE (adw_header_bar_get_title_widget (toolbar));
+	AdwWindowTitle *title_widget = ev_window_get_title_widget (EV_WINDOW (window));
 
 	char *title = NULL, *p;
 	char *subtitle = NULL, *title_header = NULL;
@@ -130,7 +130,7 @@ ev_window_title_update (EvWindowTitle *window_title)
 	} else if (window_title->filename) {
 		title = g_strdup (window_title->filename);
 	} else {
-		title = g_strdup ("Evince");
+		title = g_strdup ("Evince Enhanced");
 	}
 
 	switch (window_title->type) {

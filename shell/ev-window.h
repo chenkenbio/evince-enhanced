@@ -72,7 +72,27 @@ struct _EvWindowClass {
 
 GType		ev_window_get_type	                 (void) G_GNUC_CONST;
 EvWindow       *ev_window_new                            (void);
+/*
+ * The tabbed shell keeps an EvWindow as the document controller while its
+ * template content is embedded in an EvTabbedWindow.  These helpers are
+ * intentionally shell-private; EvWindow remains the owner of document state
+ * and actions during the transition to a per-tab controller.
+ */
+GtkWidget      *ev_window_detach_content                 (EvWindow       *ev_window);
+GtkWidget      *ev_window_detach_toolbar                 (EvWindow       *ev_window);
+void            ev_window_set_host_window                (EvWindow       *ev_window,
+                                                          GtkWindow      *host_window);
+GtkWindow      *ev_window_get_host_window                (EvWindow       *ev_window);
+EvWindow       *ev_window_get_controller_from_widget     (GtkWidget      *widget);
+gboolean        ev_window_request_close                  (EvWindow       *ev_window);
+void            ev_window_leave_host_mode                (EvWindow       *ev_window,
+                                                          gboolean        preserve_metadata);
+const char     *ev_window_get_title                      (EvWindow       *ev_window);
 const char     *ev_window_get_uri                        (EvWindow       *ev_window);
+gboolean        ev_window_has_document                   (EvWindow       *ev_window);
+gboolean        ev_window_open_copy_from                 (EvWindow       *target,
+                                                          EvWindow       *source,
+                                                          EvLinkDest     *dest);
 void		ev_window_open_uri	                 (EvWindow       *ev_window,
                                                           const char     *uri,
                                                           EvLinkDest     *dest,
@@ -91,6 +111,7 @@ void		ev_window_print_range                    (EvWindow       *ev_window,
 const gchar    *ev_window_get_dbus_object_path           (EvWindow       *ev_window);
 void            ev_window_focus_view                     (EvWindow       *ev_window);
 AdwHeaderBar   *ev_window_get_toolbar                    (EvWindow       *ev_window);
+AdwWindowTitle *ev_window_get_title_widget               (EvWindow       *ev_window);
 void            ev_window_handle_annot_popup             (EvWindow       *ev_window,
                                                           EvAnnotation   *annot);
 EvMetadata     *ev_window_get_metadata			 (EvWindow	 *ev_window);
