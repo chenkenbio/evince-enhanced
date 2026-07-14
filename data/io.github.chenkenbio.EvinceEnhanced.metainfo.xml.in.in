@@ -39,12 +39,12 @@
     <caption>Advanced highlighting and annotation</caption>
     </screenshot>
   </screenshots>
-  <url type="homepage">https://github.com/chenkenbio/evince</url>
+  <url type="homepage">https://github.com/chenkenbio/evince-enhanced</url>
   <url type="bugtracker">https://gitlab.gnome.org/GNOME/evince/-/issues/</url>
   <url type="translate">https://l10n.gnome.org/module/evince/</url>
   <url type="contribute">https://welcome.gnome.org/app/Evince</url>
   <url type="donation">https://www.gnome.org/donate/</url>
-  <url type="vcs-browser">https://github.com/chenkenbio/evince/</url>
+  <url type="vcs-browser">https://github.com/chenkenbio/evince-enhanced/</url>
   <developer id="org.gnome.gitlab.evince">
     <name>The Evince Developers</name>
   </developer>

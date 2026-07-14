@@ -73,6 +73,16 @@ dependencies.
 * [LibTiff for Multipage TIFF viewing][tiff]
 * [LibGXPS for XML Paper Specification (XPS) viewing][xps]
 
+## Acknowledgments
+
+Evince Enhanced builds on [GNOME Evince][upstream] by the Evince authors.
+
+The enhancements in this fork were developed with the help of AI coding
+assistants, credited as co-authors:
+
+- **OpenAI Codex**
+- **Claude Code**
+
 [upstream]: https://gitlab.gnome.org/GNOME/evince/
 [gnome]: https://www.gnome.org/
 [poppler]: https://poppler.freedesktop.org/
